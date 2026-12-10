@@ -129,3 +129,77 @@ func TestDeploymentIdentityAndRemove(t *testing.T) {
 		t.Fatalf("redeploy after Remove generation = %d, want 1", got)
 	}
 }
+
+func pipelineFile(t *testing.T, svc *Service, name string) string {
+	t.Helper()
+	return filepath.Join(svc.opts.DataDir, "pipelines", name+".yaml")
+}
+
+// Rollback is the config-lifecycle safety net: the last changed deploy keeps
+// its predecessor, repeated rollbacks toggle the two versions, and an
+// unchanged redeploy does not consume the slot with a duplicate.
+func TestRollbackTogglesPreviousDeployment(t *testing.T) {
+	svc := newIdentityService(t)
+	ctx := context.Background()
+	first, err := svc.Deploy(ctx, identityYAML)
+	if err != nil {
+		t.Fatal(err)
+	}
+	file := pipelineFile(t, svc, "identity-job")
+	if _, err := svc.Rollback(ctx, "identity-job"); err == nil || !strings.Contains(err.Error(), "no previous") {
+		t.Fatalf("rollback without a predecessor = %v, want no-previous error", err)
+	}
+
+	changed := strings.Replace(identityYAML, `file: { path: out.jsonl }`, `file: { path: out2.jsonl }`, 1)
+	second, err := svc.Deploy(ctx, changed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	firstHash, secondHash := first["config_hash"].(string), second["config_hash"].(string)
+	if firstHash == secondHash {
+		t.Fatal("changed config kept the same hash")
+	}
+	if current, err := os.ReadFile(file); err != nil || string(current) != changed {
+		t.Fatalf("current deployed file after change: err=%v content=%q", err, current)
+	}
+	if previous, err := os.ReadFile(file + ".previous"); err != nil || string(previous) != identityYAML {
+		t.Fatalf("rollback copy after change: err=%v content=%q", err, previous)
+	}
+
+	rolled, err := svc.Rollback(ctx, "identity-job")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := rolled["config_hash"].(string); got != firstHash {
+		t.Fatalf("rollback hash = %q, want %q", got, firstHash)
+	}
+	if got := summaryInt64(t, rolled, "generation"); got != 3 {
+		t.Fatalf("rollback generation = %d, want 3", got)
+	}
+	if current, err := os.ReadFile(file); err != nil || string(current) != identityYAML {
+		t.Fatalf("current file after rollback: err=%v content=%q", err, current)
+	}
+	if previous, err := os.ReadFile(file + ".previous"); err != nil || string(previous) != changed {
+		t.Fatalf("rollback copy after rollback: err=%v content=%q", err, previous)
+	}
+	if st := pipelineStatus(t, svc, "identity-job"); st.ConfigHash != firstHash || st.Generation != 3 {
+		t.Fatalf("status after rollback = %+v", st)
+	}
+
+	again, err := svc.Rollback(ctx, "identity-job")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := again["config_hash"].(string); got != secondHash {
+		t.Fatalf("second rollback hash = %q, want %q", got, secondHash)
+	}
+
+	if err := svc.Remove("identity-job"); err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{file, file + ".previous"} {
+		if _, err := os.Stat(path); !os.IsNotExist(err) {
+			t.Fatalf("%s still exists after Remove: %v", path, err)
+		}
+	}
+}

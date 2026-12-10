@@ -24,12 +24,14 @@ ready manifest. The essentials:
   either POST the new config to `/admin/deploy` (it verifies first and
   refuses invalid configs — the no-bypass rule), send **SIGHUP** (the daemon
   re-scans the directory and deploys the new or changed files; a file whose
-  bytes match the deployed copy is skipped). SIGHUP never prunes, so a
-  pipeline removed from the ConfigMap is explicitly undeployed with
-  `POST /admin/remove/{pipeline}` (or the MCP `remove` tool), which also
-  deletes the deployed copy while retaining the pipeline's store; otherwise
-  restart the pod (`kubectl rollout restart`). Sources resume from committed
-  watermarks, so the gap is covered at-least-once.
+  bytes match the deployed copy is skipped). A changed deploy keeps the
+  previous document, so `POST /admin/rollback/{pipeline}` (or MCP
+  `rollback`) verifies and restores it if a rollout is bad. SIGHUP never
+  prunes, so a pipeline removed from the ConfigMap is explicitly undeployed
+  with `POST /admin/remove/{pipeline}` (or the MCP `remove` tool), which also
+  deletes the deployed and rollback copies while retaining the pipeline's
+  store; otherwise restart the pod (`kubectl rollout restart`). Sources
+  resume from committed watermarks, so the gap is covered at-least-once.
 - **State.** `emptyDir` disappears with the pod — fine for at-least-once
   sources with committed offsets (Kafka groups), but attach a
   PersistentVolumeClaim when the spool/dead-letter history must survive

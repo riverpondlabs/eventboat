@@ -187,7 +187,7 @@ func NewServer(svc *ops.Service, name, version string) *mcp.Server {
 		})
 
 	mcp.AddTool(server, &mcp.Tool{Name: "remove",
-		Description: "Stop a deployed pipeline and delete its deployed configuration file. Store data (spool, dead letters, run history) is retained. Use this to reconcile a pipeline removed from a watched config directory; SIGHUP reload does not prune by itself."},
+		Description: "Stop a deployed pipeline and delete its deployed configuration file and rollback copy. Store data (spool, dead letters, run history) is retained. Use this to reconcile a pipeline removed from a watched config directory; SIGHUP reload does not prune by itself."},
 		func(ctx context.Context, req *mcp.CallToolRequest, in struct {
 			Pipeline string `json:"pipeline"`
 		}) (*mcp.CallToolResult, any, error) {
@@ -195,6 +195,18 @@ func NewServer(svc *ops.Service, name, version string) *mcp.Server {
 				return nil, nil, err
 			}
 			return textResult(map[string]any{"pipeline": in.Pipeline, "status": "removed"}), any(nil), nil
+		})
+
+	mcp.AddTool(server, &mcp.Tool{Name: "rollback",
+		Description: "Redeploy the configuration saved before the last changed deploy. The current config becomes the new rollback target, so repeated calls toggle versions; verify still runs first."},
+		func(ctx context.Context, req *mcp.CallToolRequest, in struct {
+			Pipeline string `json:"pipeline"`
+		}) (*mcp.CallToolResult, any, error) {
+			summary, err := svc.Rollback(ctx, in.Pipeline)
+			if err != nil {
+				return nil, nil, err
+			}
+			return textResult(summary), any(nil), nil
 		})
 
 	return server

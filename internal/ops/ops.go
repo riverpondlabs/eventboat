@@ -4,6 +4,7 @@
 package ops
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -318,16 +319,28 @@ func (s *Service) Deploy(ctx context.Context, configContent string) (map[string]
 	if res.Pipeline == nil {
 		return nil, fmt.Errorf("deploy rejected: verify failed:\n%s", res.Diagnostics.ErrorLines())
 	}
-	cfg := res.Config
-
-	lk := s.lifecycle(cfg.Name)
+	lk := s.lifecycle(res.Config.Name)
 	lk.Lock()
 	defer lk.Unlock()
+	return s.deployLocked(ctx, res, configContent, deployDir)
+}
+
+// deployLocked performs the write/stop/start sequence. The caller owns the
+// pipeline's lifecycle mutex (the config's name is already validated).
+func (s *Service) deployLocked(ctx context.Context, res *verify.Result, configContent, deployDir string) (map[string]any, error) {
+	cfg := res.Config
+	file := filepath.Join(deployDir, cfg.Name+".yaml")
 
 	// Persist the deployed config (jobs reload it per run; restarts re-read
 	// it). The write is inside the lifecycle lock: a concurrent Remove must
 	// never delete the file of a Deploy that has already decided to start.
-	file := filepath.Join(deployDir, cfg.Name+".yaml")
+	// A changed document first moves the current copy to the rollback slot,
+	// so the last working version survives a bad replacement. Identical
+	// bytes keep the older rollback target instead of rotating a duplicate
+	// over it.
+	if err := rotateDeployed(file, []byte(configContent)); err != nil {
+		return nil, err
+	}
 	if err := os.WriteFile(file, []byte(configContent), 0o644); err != nil {
 		return nil, err
 	}
@@ -358,6 +371,56 @@ func (s *Service) Deploy(ctx context.Context, configContent string) (map[string]
 		"pipeline": cfg.Name, "mode": m.kind, "replaced": previous,
 		"nodes": len(cfg.Order), "config_hash": m.hash, "generation": m.generation,
 	}, nil
+}
+
+// rotateDeployed preserves the current deployed bytes as the rollback
+// target before a changed document replaces them. It is a copy, not a
+// rename: if writing the new document fails, the current file is still the
+// version the running instance was started from (when old is nil — a
+// restart re-deploy — there is no instance, but keeping the current file
+// intact still preserves the rollback target).
+func rotateDeployed(file string, next []byte) error {
+	current, err := os.ReadFile(file)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return nil
+		}
+		return err
+	}
+	if bytes.Equal(current, next) {
+		return nil
+	}
+	return os.WriteFile(file+".previous", current, 0o644)
+}
+
+// Rollback redeploys the copy saved before the last changed deploy. The
+// current config becomes the new rollback target, so repeated calls toggle
+// between the two versions; an unchanged redeploy does not consume the slot.
+// Rollback verifies before touching anything, like every write path.
+func (s *Service) Rollback(ctx context.Context, pipeline string) (map[string]any, error) {
+	deployDir := filepath.Join(s.opts.DataDir, "pipelines")
+	lk := s.lifecycle(pipeline)
+	lk.Lock()
+	defer lk.Unlock()
+	m, err := s.of(pipeline)
+	if err != nil {
+		return nil, err
+	}
+	raw, err := os.ReadFile(m.file + ".previous")
+	if err != nil {
+		if os.IsNotExist(err) {
+			return nil, fmt.Errorf("rollback: pipeline %q has no previous deployment", pipeline)
+		}
+		return nil, fmt.Errorf("rollback: pipeline %q: read previous config: %w", pipeline, err)
+	}
+	res := verify.Bytes("rollback.yaml", raw, deployDir, s.reg, verify.Options{})
+	if res.Pipeline == nil {
+		return nil, fmt.Errorf("rollback rejected: the previous config no longer verifies:\n%s", res.Diagnostics.ErrorLines())
+	}
+	if res.Config.Name != pipeline {
+		return nil, fmt.Errorf("rollback: pipeline %q: previous config declares %q; refusing to deploy a different pipeline", pipeline, res.Config.Name)
+	}
+	return s.deployLocked(ctx, res, string(raw), deployDir)
 }
 
 // configHash identifies the submitted configuration bytes. It intentionally
@@ -1013,7 +1076,7 @@ func (s *Service) Resume(ctx context.Context, pipeline string) error {
 }
 
 // Remove stops a deployed pipeline and deletes its deployed configuration
-// file. It is the explicit reconcile step for a pipeline that disappeared
+// file and rollback copy. It is the explicit reconcile step for a pipeline that disappeared
 // from a watched config directory (SIGHUP reload deliberately does not prune:
 // a transiently missing mount must not undeploy the fleet). The pipeline's
 // store — spool, dead letters, job history, source states — is retained;
@@ -1040,6 +1103,9 @@ func (s *Service) Remove(pipeline string) error {
 	})
 	if err := os.Remove(m.file); err != nil && !os.IsNotExist(err) {
 		return fmt.Errorf("remove: pipeline %q is stopped and undeployed, but deleting %s failed: %w", pipeline, m.file, err)
+	}
+	if err := os.Remove(m.file + ".previous"); err != nil && !os.IsNotExist(err) {
+		return fmt.Errorf("remove: pipeline %q is stopped and undeployed, but deleting %s failed: %w", pipeline, m.file+".previous", err)
 	}
 	return nil
 }

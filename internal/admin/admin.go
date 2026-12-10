@@ -160,6 +160,14 @@ func Handler(svc *ops.Service, metricsHandler http.Handler, mcpHandler http.Hand
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"pipeline": pipeline, "status": "removed"})
 	})
+	mux.HandleFunc("POST /admin/rollback/{pipeline}", func(w http.ResponseWriter, r *http.Request) {
+		summary, err := svc.Rollback(context.WithoutCancel(r.Context()), r.PathValue("pipeline"))
+		if err != nil {
+			fail(w, http.StatusBadRequest, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, summary)
+	})
 
 	// --- SSE: status snapshots + events ---
 	mux.HandleFunc("GET /admin/sse", func(w http.ResponseWriter, r *http.Request) {

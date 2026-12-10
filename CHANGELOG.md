@@ -18,9 +18,12 @@ hygiene findings.
   deploys of that name in this process; Resume keeps it) and `deployed_at`.
   `ops.Remove`, `POST /admin/remove/{pipeline}` and the MCP `remove` tool
   stop a pipeline, drop it from status and delete its deployed config file,
-  while retaining its store. SIGHUP reload still deploys changed files only
-  and never prunes, so removal from a mounted directory is an explicit
-  reconcile step rather than an accidental undeploy when a mount blips.
+  while retaining its store. Each changed deploy saves its predecessor, and
+  `ops.Rollback`, `POST /admin/rollback/{pipeline}` and the MCP `rollback`
+  tool verify and restore it; repeated calls toggle the two versions.
+  SIGHUP reload still deploys changed files only and never prunes, so removal
+  from a mounted directory is an explicit reconcile step rather than an
+  accidental undeploy when a mount blips.
 - **Read-only secret references**: `${secret:env:NAME}` and
   `${secret:file:/path}` resolve credentials during the env pass, without a
   command form or defaults. Relative file paths resolve against the config

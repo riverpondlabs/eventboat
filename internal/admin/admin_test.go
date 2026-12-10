@@ -139,6 +139,16 @@ func TestAdminRESTSurface(t *testing.T) {
 		t.Fatalf("SSE stream did not send events: %s", buf[:n])
 	}
 
+	// A changed deploy leaves a rollback target; the endpoint returns the
+	// deploy summary of the restored version.
+	changedJSON, _ := json.Marshal(map[string]string{
+		"config": strings.Replace(tinyPipeline, "out.jsonl", "out2.jsonl", 1),
+	})
+	post("/admin/deploy", string(changedJSON), http.StatusOK)
+	if body := post("/admin/rollback/tiny", "", http.StatusOK); !strings.Contains(body, `"pipeline":"tiny"`) {
+		t.Fatalf("rollback summary = %s", body)
+	}
+
 	// Removal is explicit: the pipeline leaves status and a second remove is
 	// a not-found (the thin handler maps the ops error).
 	post("/admin/remove/tiny", "", http.StatusOK)

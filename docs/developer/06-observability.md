@@ -135,7 +135,8 @@ mandatory token. JSON request bodies are capped at 8 MiB
 | POST | `/admin/drain/{pipeline}` | stop sources, wait for in-flight commit; stays deployed |
 | POST | `/admin/pause/{pipeline}` | stop the instance (resume from persisted states) |
 | POST | `/admin/resume/{pipeline}` | restart a paused pipeline |
-| POST | `/admin/remove/{pipeline}` | stop a pipeline, delete its deployed config file, and drop it from status; store data is retained |
+| POST | `/admin/remove/{pipeline}` | stop a pipeline, delete its deployed config file and rollback copy, and drop it from status; store data is retained |
+| POST | `/admin/rollback/{pipeline}` | verify and redeploy the copy saved before the last changed deploy; repeated calls toggle versions |
 | GET | `/admin/sse` | Server-Sent Events: `deploy`/`job`/`status` events plus a full status snapshot every second (one payload shape per event type: `status` always carries the snapshot) |
 | GET | `/live` | liveness: 200 `ok` while the process serves; token-exempt for kubelet probes |
 | GET | `/ready` | readiness: 200 `ready`, 503 `stopping` once shutdown began; token-exempt for kubelet probes |
@@ -148,10 +149,10 @@ read-only status console fed by the SSE stream; on a 401 it serves a sign-in
 prompt that verifies the token against `/admin/status.json` and keeps it in
 `sessionStorage`.
 
-The same operations exist as **15 MCP tools** (`internal/mcpserver`):
+The same operations exist as **16 MCP tools** (`internal/mcpserver`):
 `catalog`, `verify`, `test`, `explain`, `status`, `jobs`, `tail`,
 `dlq_query`, `deploy`, `trigger`, `dlq_replay`, `drain`, `pause`, `resume`,
-`remove` —
+`remove`, `rollback` —
 over stdio (`eventboat mcp --stdio`) or HTTP (`--http`). `verify` returns the
 same composition the CLI runs (candidate 05: one diagnostic sequence, one
 strict verdict), and `explain` accepts `at` — the entry node behaves
@@ -164,9 +165,13 @@ successful deploys of that name in this process (a Resume keeps the
 instance's identity; a Deploy after Remove starts a new lifecycle at 1), and
 `deployed_at` is when the instance started. The same values ride the deploy
 response and event, so an agent can tell a no-op redeploy from a changed one
-without comparing files. SIGHUP reload still deploys only changed files and
-never prunes: removal is the explicit `remove` operation, which also deletes
-the deployed copy while retaining the pipeline's store.
+without comparing files. Each changed deploy copies the previous document to
+`<dataDir>/pipelines/<name>.yaml.previous` before replacing it; `rollback`
+verifies and redeploys that copy (the displaced current document becomes the
+next rollback target, so repeated calls toggle). SIGHUP reload still deploys
+only changed files and never prunes: removal is the explicit `remove`
+operation, which deletes the deployed and rollback copies while retaining the
+pipeline's store.
 
 ## Log tailing
 

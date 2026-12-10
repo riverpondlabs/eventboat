@@ -36,7 +36,7 @@ sources、transforms、sinks 通过 `depends_on` 连成显式 DAG——Eventboat
 - **可解释、可回放。** `explain` 符号化走查管道，或对样本消息实际执行
   （含脚本）；`replay` 把死信、spool 窗口、失败的作业运行重新注入——
   先用 `--dry-run` 预演一遍再动手。
-- **Agent 原生的运维面。** MCP 服务器（stdio + HTTP，15 个工具）、带
+- **Agent 原生的运维面。** MCP 服务器（stdio + HTTP，16 个工具）、带
   SSE 的 Admin REST 与只读控制台、面向编辑器的 LSP、每个命令的
   `--json`——全部是同一个 ops 服务之上的薄壳，Agent、编辑器与人看到
   的是同一份真相。
@@ -113,8 +113,9 @@ sinks:
 **Agent 与编辑器面**
 
 - **MCP：** `eventboat mcp --stdio`（Agent 宿主拉起）或 `--http`——
-  15 个工具：catalog、verify、test、explain、deploy、status、jobs、
-  trigger、tail、dlq_query、dlq_replay、drain、pause、resume、remove。
+  16 个工具：catalog、verify、test、explain、deploy、status、jobs、
+  trigger、tail、dlq_query、dlq_replay、drain、pause、resume、remove、
+  rollback。
 - **Admin REST + SSE + 只读控制台** 挂在守护进程的管理监听上（默认
   `127.0.0.1:7788`）；Bearer token 认证，非回环绑定未配置 token 拒绝
   启动。
