@@ -186,6 +186,17 @@ func NewServer(svc *ops.Service, name, version string) *mcp.Server {
 			return textResult(map[string]any{"pipeline": in.Pipeline, "status": "running"}), any(nil), nil
 		})
 
+	mcp.AddTool(server, &mcp.Tool{Name: "remove",
+		Description: "Stop a deployed pipeline and delete its deployed configuration file. Store data (spool, dead letters, run history) is retained. Use this to reconcile a pipeline removed from a watched config directory; SIGHUP reload does not prune by itself."},
+		func(ctx context.Context, req *mcp.CallToolRequest, in struct {
+			Pipeline string `json:"pipeline"`
+		}) (*mcp.CallToolResult, any, error) {
+			if err := svc.Remove(in.Pipeline); err != nil {
+				return nil, nil, err
+			}
+			return textResult(map[string]any{"pipeline": in.Pipeline, "status": "removed"}), any(nil), nil
+		})
+
 	return server
 }
 

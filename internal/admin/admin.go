@@ -152,6 +152,14 @@ func Handler(svc *ops.Service, metricsHandler http.Handler, mcpHandler http.Hand
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"status": "running"})
 	})
+	mux.HandleFunc("POST /admin/remove/{pipeline}", func(w http.ResponseWriter, r *http.Request) {
+		pipeline := r.PathValue("pipeline")
+		if err := svc.Remove(pipeline); err != nil {
+			fail(w, http.StatusNotFound, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"pipeline": pipeline, "status": "removed"})
+	})
 
 	// --- SSE: status snapshots + events ---
 	mux.HandleFunc("GET /admin/sse", func(w http.ResponseWriter, r *http.Request) {

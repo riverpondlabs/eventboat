@@ -138,6 +138,14 @@ func TestAdminRESTSurface(t *testing.T) {
 	if !strings.Contains(string(buf[:n]), "event:") {
 		t.Fatalf("SSE stream did not send events: %s", buf[:n])
 	}
+
+	// Removal is explicit: the pipeline leaves status and a second remove is
+	// a not-found (the thin handler maps the ops error).
+	post("/admin/remove/tiny", "", http.StatusOK)
+	if status := get("/admin/status.json", 200); strings.Contains(status, `"tiny"`) {
+		t.Fatalf("removed pipeline still in status: %s", status)
+	}
+	post("/admin/remove/tiny", "", http.StatusNotFound)
 }
 
 // A configured token guards EVERY endpoint on the listener (the write

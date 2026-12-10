@@ -44,7 +44,7 @@ agents that write your pipelines.
   executes it against a sample message (scripts included); `replay`
   reinjects dead letters, spool windows or failed job runs — with a
   `--dry-run` that tells you what *would* happen first.
-- **Agent-native operations.** An MCP server (stdio + HTTP, 14 tools), an
+- **Agent-native operations.** An MCP server (stdio + HTTP, 15 tools), an
   Admin REST API with SSE and a read-only console, an LSP for editors, and
   `--json` on every command — all thin shells over one ops service, so
   agents, editors and humans see identical truth.
@@ -125,8 +125,8 @@ and inspect.
 **Agent & editor surface**
 
 - **MCP:** `eventboat mcp --stdio` (agent hosts spawn this) or `--http`
-  — 14 tools: catalog, verify, test, explain, deploy, status, jobs, trigger,
-  tail, dlq_query, dlq_replay, drain, pause, resume.
+  — 15 tools: catalog, verify, test, explain, deploy, status, jobs, trigger,
+  tail, dlq_query, dlq_replay, drain, pause, resume, remove.
 - **Admin REST + SSE + read-only console** on the daemon's admin listener
   (default `127.0.0.1:7788`); bearer-token auth, and non-loopback binds
   refuse to start without a token.

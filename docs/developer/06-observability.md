@@ -124,7 +124,7 @@ mandatory token. JSON request bodies are capped at 8 MiB
 
 | Method | Path | Purpose |
 |---|---|---|
-| GET | `/admin/status.json` | status snapshot of every deployed pipeline (mode, per-node list, in-flight, checkpoint, counters, msg/s, recent runs) |
+| GET | `/admin/status.json` | status snapshot of every deployed pipeline (mode, config hash/generation/deployed-at, per-node list, in-flight, checkpoint, counters, msg/s, recent runs) |
 | GET | `/admin/jobs/{pipeline}?limit=` | job run history |
 | GET | `/admin/tail/{node}?n=` | recent sampled deliveries for one node |
 | GET | `/admin/dlq/{pipeline}?since=&where=` | dead-letter query (`since` duration, `where` CEL predicate over `{payload, meta}` compiled with the pipeline's constants); response is **redacted** |
@@ -135,6 +135,7 @@ mandatory token. JSON request bodies are capped at 8 MiB
 | POST | `/admin/drain/{pipeline}` | stop sources, wait for in-flight commit; stays deployed |
 | POST | `/admin/pause/{pipeline}` | stop the instance (resume from persisted states) |
 | POST | `/admin/resume/{pipeline}` | restart a paused pipeline |
+| POST | `/admin/remove/{pipeline}` | stop a pipeline, delete its deployed config file, and drop it from status; store data is retained |
 | GET | `/admin/sse` | Server-Sent Events: `deploy`/`job`/`status` events plus a full status snapshot every second (one payload shape per event type: `status` always carries the snapshot) |
 | GET | `/live` | liveness: 200 `ok` while the process serves; token-exempt for kubelet probes |
 | GET | `/ready` | readiness: 200 `ready`, 503 `stopping` once shutdown began; token-exempt for kubelet probes |
@@ -147,13 +148,25 @@ read-only status console fed by the SSE stream; on a 401 it serves a sign-in
 prompt that verifies the token against `/admin/status.json` and keeps it in
 `sessionStorage`.
 
-The same operations exist as **14 MCP tools** (`internal/mcpserver`):
+The same operations exist as **15 MCP tools** (`internal/mcpserver`):
 `catalog`, `verify`, `test`, `explain`, `status`, `jobs`, `tail`,
-`dlq_query`, `deploy`, `trigger`, `dlq_replay`, `drain`, `pause`, `resume` —
+`dlq_query`, `deploy`, `trigger`, `dlq_replay`, `drain`, `pause`, `resume`,
+`remove` —
 over stdio (`eventboat mcp --stdio`) or HTTP (`--http`). `verify` returns the
 same composition the CLI runs (candidate 05: one diagnostic sequence, one
 strict verdict), and `explain` accepts `at` — the entry node behaves
 identically on CLI, MCP and Admin.
+
+Every deployed instance carries a deployment identity in the status snapshot:
+`config_hash` is the SHA-256 of the submitted YAML bytes (before env/secret
+substitution, so no credential value is hashed), `generation` counts
+successful deploys of that name in this process (a Resume keeps the
+instance's identity; a Deploy after Remove starts a new lifecycle at 1), and
+`deployed_at` is when the instance started. The same values ride the deploy
+response and event, so an agent can tell a no-op redeploy from a changed one
+without comparing files. SIGHUP reload still deploys only changed files and
+never prunes: removal is the explicit `remove` operation, which also deletes
+the deployed copy while retaining the pipeline's store.
 
 ## Log tailing
 
@@ -221,7 +234,8 @@ source error); a batch that fails no longer sits at `running` with an error.
 ## SSE event types
 
 `GET /admin/sse` emits `hello` on connect, then typed events — `deploy`
-(pipeline deployed, replaced instance), `job` (job run state), `status`
+(pipeline deployed or removed, replaced instance, config hash/generation),
+`job` (job run state), `status`
 (pause/resume/drain and a full status snapshot every second, which is also
 what pushes the gauges). Slow consumers drop events; snapshots repeat.
 
