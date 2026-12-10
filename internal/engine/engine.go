@@ -19,13 +19,13 @@ import (
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/trace"
 
-	"github.com/eventboat/eventboat/internal/config"
-	"github.com/eventboat/eventboat/internal/ir"
-	"github.com/eventboat/eventboat/internal/lang/starhost"
-	"github.com/eventboat/eventboat/internal/obs"
-	"github.com/eventboat/eventboat/internal/registry"
-	"github.com/eventboat/eventboat/internal/rpcplugin"
-	"github.com/eventboat/eventboat/internal/store"
+	"github.com/riverpondlabs/eventboat/internal/config"
+	"github.com/riverpondlabs/eventboat/internal/ir"
+	"github.com/riverpondlabs/eventboat/internal/lang/starhost"
+	"github.com/riverpondlabs/eventboat/internal/obs"
+	"github.com/riverpondlabs/eventboat/internal/registry"
+	"github.com/riverpondlabs/eventboat/internal/rpcplugin"
+	"github.com/riverpondlabs/eventboat/internal/store"
 )
 
 // pluginCfgMap narrows a node's plugin block to a mapping; parse guarantees

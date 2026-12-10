@@ -288,8 +288,8 @@ package mypipeline_test
 import (
     "testing"
 
-    "github.com/eventboat/eventboat/internal/registry"
-    "github.com/eventboat/eventboat/internal/testkit"
+    "github.com/riverpondlabs/eventboat/internal/registry"
+    "github.com/riverpondlabs/eventboat/internal/testkit"
 )
 
 func TestUppercaseTransform(t *testing.T) {

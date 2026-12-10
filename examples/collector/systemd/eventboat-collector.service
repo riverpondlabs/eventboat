@@ -11,7 +11,7 @@
 # this file.
 [Unit]
 Description=Eventboat log collector (files -> VictoriaLogs)
-Documentation=https://github.com/eventboat/eventboat/blob/main/docs/collector.md
+Documentation=https://github.com/riverpondlabs/eventboat/blob/main/docs/collector.md
 After=network-online.target
 Wants=network-online.target
 

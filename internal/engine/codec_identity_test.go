@@ -3,8 +3,8 @@ package engine
 import (
 	"testing"
 
-	"github.com/eventboat/eventboat/internal/registry"
-	"github.com/eventboat/eventboat/internal/store"
+	"github.com/riverpondlabs/eventboat/internal/registry"
+	"github.com/riverpondlabs/eventboat/internal/store"
 )
 
 // Candidate 01 acceptance: codec identity. The injection API carries the

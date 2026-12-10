@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/eventboat/eventboat/internal/registry"
+	"github.com/riverpondlabs/eventboat/internal/registry"
 )
 
 // Multiline aggregation (P3, design §2.4) at the source level: after/before

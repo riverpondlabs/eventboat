@@ -13,7 +13,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/eventboat/eventboat/internal/registry"
+	"github.com/riverpondlabs/eventboat/internal/registry"
 )
 
 type victorialogsSinkConfig struct {

@@ -9,7 +9,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/eventboat/eventboat/internal/registry"
+	"github.com/riverpondlabs/eventboat/internal/registry"
 )
 
 type httpServerSourceConfig struct {

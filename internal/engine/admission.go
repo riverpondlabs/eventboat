@@ -7,8 +7,8 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/eventboat/eventboat/internal/config"
-	"github.com/eventboat/eventboat/internal/registry"
+	"github.com/riverpondlabs/eventboat/internal/config"
+	"github.com/riverpondlabs/eventboat/internal/registry"
 )
 
 // admission is the engine's inbound path: one entry (`admit`) turns one

@@ -18,7 +18,7 @@ import (
 
 	"github.com/santhosh-tekuri/jsonschema/v6"
 
-	"github.com/eventboat/eventboat/internal/schema"
+	"github.com/riverpondlabs/eventboat/internal/schema"
 )
 
 // Kind enumerates the four plugin sections.

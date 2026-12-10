@@ -8,9 +8,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/eventboat/eventboat/internal/registry"
-	"github.com/eventboat/eventboat/internal/registry/builtin"
-	"github.com/eventboat/eventboat/internal/store"
+	"github.com/riverpondlabs/eventboat/internal/registry"
+	"github.com/riverpondlabs/eventboat/internal/registry/builtin"
+	"github.com/riverpondlabs/eventboat/internal/store"
 )
 
 // Candidate 02 acceptance 6: the batch status machine derives from the engine

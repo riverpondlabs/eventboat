@@ -7,7 +7,7 @@ import (
 
 	"github.com/segmentio/kafka-go"
 
-	"github.com/eventboat/eventboat/internal/registry"
+	"github.com/riverpondlabs/eventboat/internal/registry"
 )
 
 type kafkaSourceConfig struct {

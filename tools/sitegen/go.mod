@@ -1,4 +1,4 @@
-module github.com/eventboat/eventboat/tools/sitegen
+module github.com/riverpondlabs/eventboat/tools/sitegen
 
 go 1.25
 

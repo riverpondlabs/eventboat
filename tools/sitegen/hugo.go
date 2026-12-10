@@ -30,7 +30,7 @@ const (
 	hugoSectionTitle = "Developer guide"
 	hugoSectionDesc  = "Architecture, engine internals, the plugin system, and the contribution workflow — for engineers building Eventboat itself or compiling in plugins."
 	hugoSectionIntro = `These guides are rendered at build time from the
-[eventboat/eventboat](https://github.com/eventboat/eventboat) repository;
+[riverpondlabs/eventboat](https://github.com/riverpondlabs/eventboat) repository;
 edit them there, under docs/developer/.`
 )
 

@@ -22,10 +22,10 @@
 package verify
 
 import (
-	"github.com/eventboat/eventboat/internal/config"
-	"github.com/eventboat/eventboat/internal/ir"
-	"github.com/eventboat/eventboat/internal/lang/starhost"
-	"github.com/eventboat/eventboat/internal/registry"
+	"github.com/riverpondlabs/eventboat/internal/config"
+	"github.com/riverpondlabs/eventboat/internal/ir"
+	"github.com/riverpondlabs/eventboat/internal/lang/starhost"
+	"github.com/riverpondlabs/eventboat/internal/registry"
 )
 
 // Options tunes the composition. Strict is the --strict policy; Star carries

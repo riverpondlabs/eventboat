@@ -6,8 +6,8 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/eventboat/eventboat/internal/ops"
-	"github.com/eventboat/eventboat/internal/store"
+	"github.com/riverpondlabs/eventboat/internal/ops"
+	"github.com/riverpondlabs/eventboat/internal/store"
 )
 
 // Rethink follow-up 2026-09-24 (supplement D): the SIGHUP reload deploys the

@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/eventboat/eventboat/internal/store"
+	"github.com/riverpondlabs/eventboat/internal/store"
 )
 
 // End-to-end scenario matrix for the P2 file source v2: glob, rotation,

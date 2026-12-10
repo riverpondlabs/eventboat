@@ -12,8 +12,8 @@ package main
 import (
 	"os"
 
-	"github.com/eventboat/eventboat"
 	_ "github.com/eventboat/example-plugins/custom-build/myecho"
+	"github.com/riverpondlabs/eventboat"
 )
 
 func main() {

@@ -4,7 +4,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/eventboat/eventboat/internal/store"
+	"github.com/riverpondlabs/eventboat/internal/store"
 )
 
 // End-to-end: the file source's multiline aggregation arrives as ONE engine

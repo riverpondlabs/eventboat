@@ -12,15 +12,15 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/eventboat/eventboat/internal/config"
-	"github.com/eventboat/eventboat/internal/dlq"
-	"github.com/eventboat/eventboat/internal/engine"
-	"github.com/eventboat/eventboat/internal/ir"
-	"github.com/eventboat/eventboat/internal/ops"
-	"github.com/eventboat/eventboat/internal/registry"
-	"github.com/eventboat/eventboat/internal/runtimecfg"
-	"github.com/eventboat/eventboat/internal/store"
-	"github.com/eventboat/eventboat/internal/verify"
+	"github.com/riverpondlabs/eventboat/internal/config"
+	"github.com/riverpondlabs/eventboat/internal/dlq"
+	"github.com/riverpondlabs/eventboat/internal/engine"
+	"github.com/riverpondlabs/eventboat/internal/ir"
+	"github.com/riverpondlabs/eventboat/internal/ops"
+	"github.com/riverpondlabs/eventboat/internal/registry"
+	"github.com/riverpondlabs/eventboat/internal/runtimecfg"
+	"github.com/riverpondlabs/eventboat/internal/store"
+	"github.com/riverpondlabs/eventboat/internal/verify"
 )
 
 // cmdExplain renders the deterministic pipeline walkthrough: symbolic by

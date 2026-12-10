@@ -4,8 +4,8 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/eventboat/eventboat/internal/runtimecfg"
-	"github.com/eventboat/eventboat/internal/store"
+	"github.com/riverpondlabs/eventboat/internal/runtimecfg"
+	"github.com/riverpondlabs/eventboat/internal/store"
 )
 
 // newStoreOwner builds the process-wide store owner for a deployment

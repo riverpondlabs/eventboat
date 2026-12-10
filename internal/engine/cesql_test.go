@@ -3,7 +3,7 @@ package engine
 import (
 	"testing"
 
-	"github.com/eventboat/eventboat/internal/store"
+	"github.com/riverpondlabs/eventboat/internal/store"
 )
 
 // The opt-in CESQL dialect on real edges (redesign-v3.md §4.7): meta maps to

@@ -6,9 +6,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/eventboat/eventboat/internal/config"
-	"github.com/eventboat/eventboat/internal/registry"
-	"github.com/eventboat/eventboat/internal/store"
+	"github.com/riverpondlabs/eventboat/internal/config"
+	"github.com/riverpondlabs/eventboat/internal/registry"
+	"github.com/riverpondlabs/eventboat/internal/store"
 )
 
 const linearYAML = `

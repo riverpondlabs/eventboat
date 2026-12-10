@@ -4,7 +4,7 @@ import (
 	"encoding/json"
 	"strings"
 
-	"github.com/eventboat/eventboat/internal/schema"
+	"github.com/riverpondlabs/eventboat/internal/schema"
 )
 
 // hover answers textDocument/hover: the token under the cursor resolved

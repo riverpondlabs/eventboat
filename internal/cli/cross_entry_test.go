@@ -8,8 +8,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/eventboat/eventboat/internal/ops"
-	"github.com/eventboat/eventboat/internal/store"
+	"github.com/riverpondlabs/eventboat/internal/ops"
+	"github.com/riverpondlabs/eventboat/internal/store"
 )
 
 // Candidate 04 acceptance 1: one layout. A run history written by the

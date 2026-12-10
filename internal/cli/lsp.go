@@ -8,7 +8,7 @@ import (
 	"os/signal"
 	"syscall"
 
-	"github.com/eventboat/eventboat/internal/lsp"
+	"github.com/riverpondlabs/eventboat/internal/lsp"
 )
 
 // cmdLSP runs the language server over stdio (redesign-v3.md §3.1/§4.11,

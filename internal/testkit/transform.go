@@ -1,7 +1,7 @@
 package testkit
 
 import (
-	"github.com/eventboat/eventboat/internal/registry"
+	"github.com/riverpondlabs/eventboat/internal/registry"
 )
 
 // TransformFunc adapts a function to registry.Transform: identity Init and

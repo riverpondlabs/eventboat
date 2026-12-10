@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/eventboat/eventboat/internal/engine"
+	"github.com/riverpondlabs/eventboat/internal/engine"
 )
 
 // waitNoRows polls LogsQL and fails if any row matches. It is used where the

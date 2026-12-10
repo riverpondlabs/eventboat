@@ -14,8 +14,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/eventboat/eventboat/internal/registry"
-	"github.com/eventboat/eventboat/internal/store"
+	"github.com/riverpondlabs/eventboat/internal/registry"
+	"github.com/riverpondlabs/eventboat/internal/store"
 )
 
 // BenchmarkCollectE2E is the end-to-end collection benchmark of the

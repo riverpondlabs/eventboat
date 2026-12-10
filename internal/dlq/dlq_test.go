@@ -4,7 +4,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/eventboat/eventboat/internal/store"
+	"github.com/riverpondlabs/eventboat/internal/store"
 )
 
 func letters() []store.DeadLetter {

@@ -9,7 +9,7 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/eventboat/eventboat/pkg/plugin"
+	"github.com/riverpondlabs/eventboat/pkg/plugin"
 )
 
 // Config is the plugin block's contract: the JSON Schema is generated from

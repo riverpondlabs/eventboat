@@ -7,8 +7,8 @@ import (
 
 	"go.starlark.net/starlark"
 
-	"github.com/eventboat/eventboat/internal/lang/starhost"
-	"github.com/eventboat/eventboat/internal/registry"
+	"github.com/riverpondlabs/eventboat/internal/lang/starhost"
+	"github.com/riverpondlabs/eventboat/internal/registry"
 )
 
 // scriptTransform is the built-in script plugin: a Starlark statement

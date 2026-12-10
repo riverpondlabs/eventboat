@@ -3,7 +3,7 @@ package lsp
 import (
 	"strings"
 
-	"github.com/eventboat/eventboat/internal/config"
+	"github.com/riverpondlabs/eventboat/internal/config"
 )
 
 // LSP protocol shape subset used for diagnostics.

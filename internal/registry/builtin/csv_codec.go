@@ -7,7 +7,7 @@ import (
 	"strconv"
 	"sync"
 
-	"github.com/eventboat/eventboat/internal/registry"
+	"github.com/riverpondlabs/eventboat/internal/registry"
 )
 
 // The csv codec maps one message to one CSV record (the file source emits

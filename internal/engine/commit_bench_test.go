@@ -5,8 +5,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/eventboat/eventboat/internal/store"
-	"github.com/eventboat/eventboat/internal/testkit"
+	"github.com/riverpondlabs/eventboat/internal/store"
+	"github.com/riverpondlabs/eventboat/internal/testkit"
 )
 
 // BenchmarkCommitThroughput measures end-to-end accept→commit throughput:

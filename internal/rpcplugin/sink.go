@@ -6,9 +6,9 @@ import (
 	"fmt"
 	"sync"
 
-	"github.com/eventboat/eventboat/internal/config"
-	"github.com/eventboat/eventboat/internal/registry"
-	"github.com/eventboat/eventboat/pkg/pluginproto"
+	"github.com/riverpondlabs/eventboat/internal/config"
+	"github.com/riverpondlabs/eventboat/internal/registry"
+	"github.com/riverpondlabs/eventboat/pkg/pluginproto"
 )
 
 // SpawnSink launches an external sink plugin and returns it as a

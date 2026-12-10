@@ -6,8 +6,8 @@ import (
 	"fmt"
 	"os"
 
-	"github.com/eventboat/eventboat/internal/config"
-	"github.com/eventboat/eventboat/internal/verify"
+	"github.com/riverpondlabs/eventboat/internal/config"
+	"github.com/riverpondlabs/eventboat/internal/verify"
 )
 
 // verifyOutput is the --json shape of the verify command.

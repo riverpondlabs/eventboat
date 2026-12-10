@@ -299,7 +299,7 @@ package main
 
 import (
 	_ "example.com/myproject/myecho" // registers via pkg/plugin in init()
-	"github.com/eventboat/eventboat"
+	"github.com/riverpondlabs/eventboat"
 )
 
 func main() { eventboat.RunCLI() }

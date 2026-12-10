@@ -3,10 +3,10 @@ package ops
 import (
 	"fmt"
 
-	"github.com/eventboat/eventboat/internal/explain"
-	"github.com/eventboat/eventboat/internal/ir"
-	"github.com/eventboat/eventboat/internal/registry"
-	"github.com/eventboat/eventboat/internal/verify"
+	"github.com/riverpondlabs/eventboat/internal/explain"
+	"github.com/riverpondlabs/eventboat/internal/ir"
+	"github.com/riverpondlabs/eventboat/internal/registry"
+	"github.com/riverpondlabs/eventboat/internal/verify"
 )
 
 // ExplainRequest selects the walkthrough mode. It is one shape on every

@@ -6,8 +6,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/eventboat/eventboat/internal/registry"
-	"github.com/eventboat/eventboat/pkg/plugin"
+	"github.com/riverpondlabs/eventboat/internal/registry"
+	"github.com/riverpondlabs/eventboat/pkg/plugin"
 )
 
 // The public registration surface must behave exactly like the internal

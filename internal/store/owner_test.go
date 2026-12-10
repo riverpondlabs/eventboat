@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/eventboat/eventboat/internal/registry"
+	"github.com/riverpondlabs/eventboat/internal/registry"
 )
 
 // Candidate 04 acceptance 2 + 6: one canonical layout for every pipeline,

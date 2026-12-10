@@ -4,8 +4,8 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/eventboat/eventboat/internal/registry"
-	"github.com/eventboat/eventboat/internal/store"
+	"github.com/riverpondlabs/eventboat/internal/registry"
+	"github.com/riverpondlabs/eventboat/internal/store"
 )
 
 // Adversarial review 2026-09-24, finding 1: an injected message has no

@@ -25,7 +25,7 @@ import (
 	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
 
-	"github.com/eventboat/eventboat/pkg/pluginproto"
+	"github.com/riverpondlabs/eventboat/pkg/pluginproto"
 )
 
 func main() {

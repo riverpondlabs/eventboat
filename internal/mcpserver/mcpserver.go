@@ -12,7 +12,7 @@ import (
 
 	mcp "github.com/modelcontextprotocol/go-sdk/mcp"
 
-	"github.com/eventboat/eventboat/internal/ops"
+	"github.com/riverpondlabs/eventboat/internal/ops"
 )
 
 // NewServer builds the MCP server with all §3.4 tools registered.

@@ -48,8 +48,8 @@ import (
 
 const (
 	version    = "v0.1.0-beta"
-	githubBase = "https://github.com/eventboat/eventboat"
-	rawBase    = "https://raw.githubusercontent.com/eventboat/eventboat/main"
+	githubBase = "https://github.com/riverpondlabs/eventboat"
+	rawBase    = "https://raw.githubusercontent.com/riverpondlabs/eventboat/main"
 
 	indexPath    = "site/content/index.md"
 	guideDir     = "docs/developer"

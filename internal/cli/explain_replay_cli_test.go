@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/eventboat/eventboat/internal/store"
+	"github.com/riverpondlabs/eventboat/internal/store"
 )
 
 // explain: message-level walkthrough over a real example (deterministic

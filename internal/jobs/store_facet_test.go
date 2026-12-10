@@ -1,6 +1,6 @@
 package jobs
 
-import "github.com/eventboat/eventboat/internal/store"
+import "github.com/riverpondlabs/eventboat/internal/store"
 
 // Candidate 04 acceptance 3: the manager's store dependency is run history
 // plus the engine's facets — and NOT the handle lifetime. A value exposing

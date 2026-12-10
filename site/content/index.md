@@ -47,7 +47,7 @@ agents that write your pipelines.
 ## Try it
 
 ```bash
-go install github.com/eventboat/eventboat/cmd/eventboat@latest
+go install github.com/riverpondlabs/eventboat/cmd/eventboat@latest
 
 # gate 1: verify (static, deterministic, zero side effects)
 eventboat verify --config examples/linear/pipeline.yaml
@@ -98,7 +98,7 @@ sinks:
 **v0.3.0** (spec v1.19): milestones M1–M4, the beta hardening round and the
 v0.3.0 release (transforms as registry plugins, compile-time plugin
 extension, the developer documentation site) are done; see the
-[CHANGELOG](https://github.com/eventboat/eventboat/blob/main/CHANGELOG.md)
+[CHANGELOG](https://github.com/riverpondlabs/eventboat/blob/main/CHANGELOG.md)
 for exactly what shipped and what moved. The full design lives in
-[redesign-v3.md](https://github.com/eventboat/eventboat/blob/main/redesign-v3.md);
-中文说明见 [README_ZH](https://github.com/eventboat/eventboat/blob/main/README_ZH.md).
+[redesign-v3.md](https://github.com/riverpondlabs/eventboat/blob/main/redesign-v3.md);
+中文说明见 [README_ZH](https://github.com/riverpondlabs/eventboat/blob/main/README_ZH.md).

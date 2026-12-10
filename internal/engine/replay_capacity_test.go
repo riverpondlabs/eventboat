@@ -6,8 +6,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/eventboat/eventboat/internal/registry"
-	"github.com/eventboat/eventboat/internal/store"
+	"github.com/riverpondlabs/eventboat/internal/registry"
+	"github.com/riverpondlabs/eventboat/internal/store"
 )
 
 // Candidate 01 acceptance: crash recovery must replay more uncommitted rows

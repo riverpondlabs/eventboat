@@ -3,8 +3,8 @@ package ir
 import (
 	"testing"
 
-	"github.com/eventboat/eventboat/internal/config"
-	"github.com/eventboat/eventboat/internal/lang/starhost"
+	"github.com/riverpondlabs/eventboat/internal/config"
+	"github.com/riverpondlabs/eventboat/internal/lang/starhost"
 )
 
 func loadBytes(t *testing.T, yamlText string) *config.Pipeline {

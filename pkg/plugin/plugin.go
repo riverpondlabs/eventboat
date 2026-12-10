@@ -24,7 +24,7 @@
 // whose plugin block is not forced to a mapping.
 package plugin
 
-import "github.com/eventboat/eventboat/internal/registry"
+import "github.com/riverpondlabs/eventboat/internal/registry"
 
 // The plugin ABI. These aliases are the stability contract: the engine
 // hands *registry.Message to sources and sinks, and *Message to transform

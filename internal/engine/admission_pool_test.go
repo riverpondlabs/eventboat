@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/eventboat/eventboat/internal/store"
+	"github.com/riverpondlabs/eventboat/internal/store"
 )
 
 // The pipeline-aggregated admission pool (M2 review R17): engines sharing

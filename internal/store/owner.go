@@ -6,7 +6,7 @@ import (
 	"path/filepath"
 	"sync"
 
-	"github.com/eventboat/eventboat/internal/fsname"
+	"github.com/riverpondlabs/eventboat/internal/fsname"
 )
 
 // Provider returns the durable store for one pipeline and the exclusive

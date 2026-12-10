@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/eventboat/eventboat/internal/registry"
+	"github.com/riverpondlabs/eventboat/internal/registry"
 )
 
 // Candidate 01 refusal contract for the HTTP entry: a refused emission (spool

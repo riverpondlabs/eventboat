@@ -4,8 +4,8 @@ import (
 	"context"
 	"testing"
 
-	"github.com/eventboat/eventboat/internal/registry"
-	"github.com/eventboat/eventboat/internal/store"
+	"github.com/riverpondlabs/eventboat/internal/registry"
+	"github.com/riverpondlabs/eventboat/internal/store"
 )
 
 // engineCounterSource is a minimal CounterSource: the engine only asserts the

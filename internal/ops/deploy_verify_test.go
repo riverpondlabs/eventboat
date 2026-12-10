@@ -8,9 +8,9 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"github.com/eventboat/eventboat/internal/registry"
-	"github.com/eventboat/eventboat/internal/registry/builtin"
-	"github.com/eventboat/eventboat/internal/store"
+	"github.com/riverpondlabs/eventboat/internal/registry"
+	"github.com/riverpondlabs/eventboat/internal/registry/builtin"
+	"github.com/riverpondlabs/eventboat/internal/store"
 )
 
 // Candidate 05 acceptance 6: Deploy verifies in memory once and the deploy

@@ -1,6 +1,6 @@
 package engine
 
-import "github.com/eventboat/eventboat/internal/store"
+import "github.com/riverpondlabs/eventboat/internal/store"
 
 // Candidate 04 acceptance 3: the engine's store dependency is the spool +
 // dead-letter facets only. A value exposing exactly those two (and nothing

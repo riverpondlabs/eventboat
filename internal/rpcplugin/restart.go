@@ -6,7 +6,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/eventboat/eventboat/internal/config"
+	"github.com/riverpondlabs/eventboat/internal/config"
 )
 
 // Crash policy (§6.5, M3 trim closed by the beta round): the default stays

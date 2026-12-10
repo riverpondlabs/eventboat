@@ -5,7 +5,7 @@ import (
 
 	"github.com/hamba/avro/v2"
 
-	"github.com/eventboat/eventboat/internal/registry"
+	"github.com/riverpondlabs/eventboat/internal/registry"
 )
 
 // The avro codec decodes/encodes against an inline Avro schema (hamba/avro —

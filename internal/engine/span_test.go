@@ -6,8 +6,8 @@ import (
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 
-	"github.com/eventboat/eventboat/internal/obs"
-	"github.com/eventboat/eventboat/internal/store"
+	"github.com/riverpondlabs/eventboat/internal/obs"
+	"github.com/riverpondlabs/eventboat/internal/store"
 )
 
 func spanRecorder() (*tracetest.InMemoryExporter, *sdktrace.TracerProvider) {

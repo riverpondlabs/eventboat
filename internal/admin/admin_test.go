@@ -13,11 +13,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/eventboat/eventboat/internal/ops"
-	"github.com/eventboat/eventboat/internal/registry"
-	"github.com/eventboat/eventboat/internal/registry/builtin"
-	"github.com/eventboat/eventboat/internal/store"
-	"github.com/eventboat/eventboat/internal/testkit"
+	"github.com/riverpondlabs/eventboat/internal/ops"
+	"github.com/riverpondlabs/eventboat/internal/registry"
+	"github.com/riverpondlabs/eventboat/internal/registry/builtin"
+	"github.com/riverpondlabs/eventboat/internal/store"
+	"github.com/riverpondlabs/eventboat/internal/testkit"
 )
 
 func newService(t *testing.T) *ops.Service {

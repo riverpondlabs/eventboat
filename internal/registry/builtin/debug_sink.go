@@ -7,7 +7,7 @@ import (
 	"os"
 	"sync"
 
-	"github.com/eventboat/eventboat/internal/registry"
+	"github.com/riverpondlabs/eventboat/internal/registry"
 )
 
 type debugSinkConfig struct {

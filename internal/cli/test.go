@@ -9,7 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/eventboat/eventboat/internal/testrun"
+	"github.com/riverpondlabs/eventboat/internal/testrun"
 )
 
 type testCaseJSON struct {

@@ -5,8 +5,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/eventboat/eventboat/internal/registry"
-	"github.com/eventboat/eventboat/internal/store"
+	"github.com/riverpondlabs/eventboat/internal/registry"
+	"github.com/riverpondlabs/eventboat/internal/store"
 )
 
 // sourceCommitter is the per-source worker that receives coalesced frontier

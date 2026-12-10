@@ -4,12 +4,12 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/eventboat/eventboat/internal/config"
-	"github.com/eventboat/eventboat/internal/ir"
-	"github.com/eventboat/eventboat/internal/lang/starhost"
-	"github.com/eventboat/eventboat/internal/registry"
-	"github.com/eventboat/eventboat/internal/registry/builtin"
-	"github.com/eventboat/eventboat/internal/testkit"
+	"github.com/riverpondlabs/eventboat/internal/config"
+	"github.com/riverpondlabs/eventboat/internal/ir"
+	"github.com/riverpondlabs/eventboat/internal/lang/starhost"
+	"github.com/riverpondlabs/eventboat/internal/registry"
+	"github.com/riverpondlabs/eventboat/internal/registry/builtin"
+	"github.com/riverpondlabs/eventboat/internal/testkit"
 )
 
 func buildPipeline(t *testing.T, yamlText string) *ir.Pipeline {

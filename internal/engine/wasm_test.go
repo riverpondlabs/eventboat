@@ -10,12 +10,12 @@ import (
 	"testing"
 	"time"
 
-	"github.com/eventboat/eventboat/internal/config"
-	"github.com/eventboat/eventboat/internal/ir"
-	"github.com/eventboat/eventboat/internal/lang/starhost"
-	"github.com/eventboat/eventboat/internal/registry"
-	"github.com/eventboat/eventboat/internal/store"
-	"github.com/eventboat/eventboat/internal/wasmhost"
+	"github.com/riverpondlabs/eventboat/internal/config"
+	"github.com/riverpondlabs/eventboat/internal/ir"
+	"github.com/riverpondlabs/eventboat/internal/lang/starhost"
+	"github.com/riverpondlabs/eventboat/internal/registry"
+	"github.com/riverpondlabs/eventboat/internal/store"
+	"github.com/riverpondlabs/eventboat/internal/wasmhost"
 )
 
 // The wasm tier (redesign-v3.md §4.5 tier 3) runs the real guest under wazero

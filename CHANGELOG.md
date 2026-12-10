@@ -254,6 +254,14 @@ hygiene findings.
   and carries the reference-machine numbers in its header, mirrored into
   `docs/tuning.md`.
 
+### Changed
+
+- **Module path is now `github.com/riverpondlabs/eventboat`**: the repo's
+  module, the nested `tools/sitegen` module, every self-import, the example
+  `replace` directives, the proto `go_package` and its regenerated stubs, and
+  the install/import snippets and source links in the docs follow. The public
+  Go API is unchanged; only the import path moves.
+
 ### Fixed
 
 - **The checkpoint could cross a durable-but-undelivered row** (adversarial

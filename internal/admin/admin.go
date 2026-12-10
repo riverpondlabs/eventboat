@@ -15,7 +15,7 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/eventboat/eventboat/internal/ops"
+	"github.com/riverpondlabs/eventboat/internal/ops"
 )
 
 // maxBodyBytes caps every JSON request body on the admin surface (deploy

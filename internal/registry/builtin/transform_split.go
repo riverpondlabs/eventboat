@@ -3,7 +3,7 @@ package builtin
 import (
 	"fmt"
 
-	"github.com/eventboat/eventboat/internal/registry"
+	"github.com/riverpondlabs/eventboat/internal/registry"
 )
 
 // splitConfig carries no fields: `split: {}` is the whole declaration. The

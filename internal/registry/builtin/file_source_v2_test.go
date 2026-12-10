@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/eventboat/eventboat/internal/registry"
+	"github.com/riverpondlabs/eventboat/internal/registry"
 )
 
 // File source v2 scenario matrix at the source level (deterministic; the

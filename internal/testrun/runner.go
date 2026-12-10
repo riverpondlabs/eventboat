@@ -12,13 +12,13 @@ import (
 
 	"gopkg.in/yaml.v3"
 
-	"github.com/eventboat/eventboat/internal/config"
-	"github.com/eventboat/eventboat/internal/engine"
-	"github.com/eventboat/eventboat/internal/ir"
-	"github.com/eventboat/eventboat/internal/registry"
-	"github.com/eventboat/eventboat/internal/store"
-	"github.com/eventboat/eventboat/internal/testkit"
-	"github.com/eventboat/eventboat/internal/verify"
+	"github.com/riverpondlabs/eventboat/internal/config"
+	"github.com/riverpondlabs/eventboat/internal/engine"
+	"github.com/riverpondlabs/eventboat/internal/ir"
+	"github.com/riverpondlabs/eventboat/internal/registry"
+	"github.com/riverpondlabs/eventboat/internal/store"
+	"github.com/riverpondlabs/eventboat/internal/testkit"
+	"github.com/riverpondlabs/eventboat/internal/verify"
 )
 
 // CaseResult is the outcome of one contract case.

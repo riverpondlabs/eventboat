@@ -3,7 +3,7 @@ package wasmhost
 import (
 	"context"
 	"encoding/json"
-	"github.com/eventboat/eventboat/internal/lang/starhost"
+	"github.com/riverpondlabs/eventboat/internal/lang/starhost"
 	"os"
 	"testing"
 )

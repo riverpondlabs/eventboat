@@ -8,9 +8,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/eventboat/eventboat/internal/admin"
-	"github.com/eventboat/eventboat/internal/ops"
-	"github.com/eventboat/eventboat/internal/store"
+	"github.com/riverpondlabs/eventboat/internal/admin"
+	"github.com/riverpondlabs/eventboat/internal/ops"
+	"github.com/riverpondlabs/eventboat/internal/store"
 )
 
 // The mcp command validates the admin surface's security combination only

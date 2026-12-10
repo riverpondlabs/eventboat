@@ -3,7 +3,7 @@ package builtin
 import (
 	"fmt"
 
-	"github.com/eventboat/eventboat/internal/registry"
+	"github.com/riverpondlabs/eventboat/internal/registry"
 )
 
 // fieldsConfig is the declarative field writer for the common collection

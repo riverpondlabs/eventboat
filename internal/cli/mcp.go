@@ -15,14 +15,14 @@ import (
 
 	mcp "github.com/modelcontextprotocol/go-sdk/mcp"
 
-	"github.com/eventboat/eventboat/internal/admin"
-	"github.com/eventboat/eventboat/internal/config"
-	"github.com/eventboat/eventboat/internal/mcpserver"
-	"github.com/eventboat/eventboat/internal/obs"
-	"github.com/eventboat/eventboat/internal/ops"
-	"github.com/eventboat/eventboat/internal/registry"
-	"github.com/eventboat/eventboat/internal/runtimecfg"
-	"github.com/eventboat/eventboat/internal/store"
+	"github.com/riverpondlabs/eventboat/internal/admin"
+	"github.com/riverpondlabs/eventboat/internal/config"
+	"github.com/riverpondlabs/eventboat/internal/mcpserver"
+	"github.com/riverpondlabs/eventboat/internal/obs"
+	"github.com/riverpondlabs/eventboat/internal/ops"
+	"github.com/riverpondlabs/eventboat/internal/registry"
+	"github.com/riverpondlabs/eventboat/internal/runtimecfg"
+	"github.com/riverpondlabs/eventboat/internal/store"
 )
 
 // cmdMCP runs the operational surface: the MCP server (stdio for agent

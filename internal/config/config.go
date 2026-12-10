@@ -10,7 +10,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/eventboat/eventboat/internal/schema"
+	"github.com/riverpondlabs/eventboat/internal/schema"
 )
 
 // Section identifies which of the three topology sections a node belongs to.

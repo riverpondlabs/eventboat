@@ -273,7 +273,7 @@ package main
 
 import (
 	_ "example.com/myproject/myecho" // 在 init() 里经 pkg/plugin 注册
-	"github.com/eventboat/eventboat"
+	"github.com/riverpondlabs/eventboat"
 )
 
 func main() { eventboat.RunCLI() }

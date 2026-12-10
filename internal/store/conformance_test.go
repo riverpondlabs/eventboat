@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/eventboat/eventboat/internal/registry"
+	"github.com/riverpondlabs/eventboat/internal/registry"
 )
 
 // TestConformanceSQLiteAndMemory (candidate 04 acceptance 4): the same

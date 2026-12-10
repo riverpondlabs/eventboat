@@ -3,8 +3,8 @@ package cli
 import (
 	"testing"
 
-	"github.com/eventboat/eventboat/internal/engine"
-	"github.com/eventboat/eventboat/internal/store"
+	"github.com/riverpondlabs/eventboat/internal/engine"
+	"github.com/riverpondlabs/eventboat/internal/store"
 )
 
 // Candidate 02 acceptance 2: the exit-code mappings are pure functions of the

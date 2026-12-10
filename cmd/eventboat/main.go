@@ -7,7 +7,7 @@ package main
 import (
 	"os"
 
-	"github.com/eventboat/eventboat/internal/cli"
+	"github.com/riverpondlabs/eventboat/internal/cli"
 )
 
 func main() {

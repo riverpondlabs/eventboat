@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/eventboat/eventboat/internal/registry"
+	"github.com/riverpondlabs/eventboat/internal/registry"
 )
 
 // openGroupCommitStore opens a real SQLite store with explicit batch bounds

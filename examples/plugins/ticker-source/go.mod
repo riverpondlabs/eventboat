@@ -3,7 +3,7 @@ module github.com/eventboat/example-plugins/ticker-source
 go 1.25.0
 
 require (
-	github.com/eventboat/eventboat v0.0.0
+	github.com/riverpondlabs/eventboat v0.0.0
 	google.golang.org/grpc v1.83.1
 )
 
@@ -15,4 +15,4 @@ require (
 	google.golang.org/protobuf v1.36.12 // indirect
 )
 
-replace github.com/eventboat/eventboat => ../../..
+replace github.com/riverpondlabs/eventboat => ../../..

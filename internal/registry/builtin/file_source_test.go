@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/eventboat/eventboat/internal/registry"
+	"github.com/riverpondlabs/eventboat/internal/registry"
 )
 
 func newFileSource(t *testing.T, dir, content, onEOF string) registry.Source {

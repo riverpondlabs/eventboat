@@ -11,8 +11,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/eventboat/eventboat/internal/config"
-	"github.com/eventboat/eventboat/internal/registry"
+	"github.com/riverpondlabs/eventboat/internal/config"
+	"github.com/riverpondlabs/eventboat/internal/registry"
 )
 
 // The restart policy (grpc.restart: restart — the M3 fast-fail trim,

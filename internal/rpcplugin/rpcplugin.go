@@ -24,8 +24,8 @@ import (
 	"google.golang.org/grpc/credentials/insecure"
 	"google.golang.org/grpc/metadata"
 
-	"github.com/eventboat/eventboat/internal/config"
-	"github.com/eventboat/eventboat/pkg/pluginproto"
+	"github.com/riverpondlabs/eventboat/internal/config"
+	"github.com/riverpondlabs/eventboat/pkg/pluginproto"
 )
 
 // ProtocolVersion is the plugin ABI this host speaks (handshake field

@@ -16,11 +16,11 @@ import (
 	"github.com/robfig/cron/v3"
 	"go.starlark.net/starlark"
 
-	"github.com/eventboat/eventboat/internal/config"
-	"github.com/eventboat/eventboat/internal/lang/celhost"
-	"github.com/eventboat/eventboat/internal/lang/cesqlhost"
-	"github.com/eventboat/eventboat/internal/lang/starhost"
-	"github.com/eventboat/eventboat/internal/registry"
+	"github.com/riverpondlabs/eventboat/internal/config"
+	"github.com/riverpondlabs/eventboat/internal/lang/celhost"
+	"github.com/riverpondlabs/eventboat/internal/lang/cesqlhost"
+	"github.com/riverpondlabs/eventboat/internal/lang/starhost"
+	"github.com/riverpondlabs/eventboat/internal/registry"
 )
 
 func hasCap(caps []string, want string) bool {

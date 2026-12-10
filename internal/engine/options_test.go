@@ -3,7 +3,7 @@ package engine
 import (
 	"testing"
 
-	"github.com/eventboat/eventboat/internal/store"
+	"github.com/riverpondlabs/eventboat/internal/store"
 )
 
 // Candidate 06: DefaultOptions and New share ONE runtime normalization path.

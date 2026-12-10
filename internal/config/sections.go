@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/eventboat/eventboat/internal/schema"
+	"github.com/riverpondlabs/eventboat/internal/schema"
 )
 
 func parseSection(file string, raw map[string]any, sectionKey string, section Section, p *Pipeline, lines *lineIndex, res *Result, order []string) {

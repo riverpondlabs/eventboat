@@ -2,7 +2,7 @@ module github.com/eventboat/example-plugins/custom-build
 
 go 1.25.0
 
-require github.com/eventboat/eventboat v0.0.0
+require github.com/riverpondlabs/eventboat v0.0.0
 
 require (
 	cel.dev/cel-go v0.32.0 // indirect
@@ -84,4 +84,4 @@ require (
 	modernc.org/sqlite v1.58.0 // indirect
 )
 
-replace github.com/eventboat/eventboat => ../..
+replace github.com/riverpondlabs/eventboat => ../..

@@ -4,9 +4,9 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/eventboat/eventboat/internal/lang/starhost"
-	"github.com/eventboat/eventboat/internal/registry"
-	"github.com/eventboat/eventboat/internal/wasmhost"
+	"github.com/riverpondlabs/eventboat/internal/lang/starhost"
+	"github.com/riverpondlabs/eventboat/internal/registry"
+	"github.com/riverpondlabs/eventboat/internal/wasmhost"
 )
 
 // Candidate 07 acceptance 2: the plugin adapters map the host's typed kinds

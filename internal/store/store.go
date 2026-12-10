@@ -12,7 +12,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/eventboat/eventboat/internal/registry"
+	"github.com/riverpondlabs/eventboat/internal/registry"
 )
 
 // Dead-letter classes (CONTEXT.md "Dead-letter class"): the coarse failure

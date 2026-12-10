@@ -1,6 +1,6 @@
 package eventboat
 
-import "github.com/eventboat/eventboat/internal/cli"
+import "github.com/riverpondlabs/eventboat/internal/cli"
 
 // RunCLI dispatches one CLI invocation and returns the process exit code.
 // args are the arguments after the program name (typically os.Args[1:]).

@@ -6,8 +6,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/eventboat/eventboat/internal/store"
-	"github.com/eventboat/eventboat/internal/testkit"
+	"github.com/riverpondlabs/eventboat/internal/store"
+	"github.com/riverpondlabs/eventboat/internal/testkit"
 )
 
 // Rethink follow-up 2026-09-24 (supplement B): the SSE `status` transition

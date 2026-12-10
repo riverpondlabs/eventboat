@@ -8,8 +8,8 @@ import (
 	"os"
 	"strings"
 
-	"github.com/eventboat/eventboat/internal/lang/celhost"
-	"github.com/eventboat/eventboat/internal/lang/starhost"
+	"github.com/riverpondlabs/eventboat/internal/lang/celhost"
+	"github.com/riverpondlabs/eventboat/internal/lang/starhost"
 )
 
 // cmdRepl implements `eventboat repl` (redesign-v3.md §3.6/§4.4): evaluate

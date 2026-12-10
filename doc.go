@@ -7,7 +7,7 @@
 // (verify / test / run / trigger / jobs / explain / replay / repl / lsp /
 // plugin / mcp) against the process-wide registry, which contains the
 // built-in plugins plus everything registered through
-// github.com/eventboat/eventboat/pkg/plugin. A custom build is a four-line
+// github.com/riverpondlabs/eventboat/pkg/plugin. A custom build is a four-line
 // main:
 //
 //	package main
@@ -15,7 +15,7 @@
 //	import (
 //		"os"
 //
-//		"github.com/eventboat/eventboat"
+//		"github.com/riverpondlabs/eventboat"
 //		_ "mycorp/eventboat-plugins/kafka" // registers via init()
 //	)
 //

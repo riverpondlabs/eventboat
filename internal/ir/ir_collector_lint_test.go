@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"testing"
 
-	"github.com/eventboat/eventboat/internal/config"
+	"github.com/riverpondlabs/eventboat/internal/config"
 )
 
 // The three log-collection guardrails (design §2.6.3): each has a trigger and

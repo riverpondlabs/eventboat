@@ -3,7 +3,7 @@
 // Schema (additionalProperties: false).
 package builtin
 
-import "github.com/eventboat/eventboat/internal/registry"
+import "github.com/riverpondlabs/eventboat/internal/registry"
 
 // RegisterAll registers all built-in plugins into reg.
 func RegisterAll(reg *registry.Registry) error {

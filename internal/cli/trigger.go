@@ -10,12 +10,12 @@ import (
 	"strconv"
 	"syscall"
 
-	"github.com/eventboat/eventboat/internal/config"
-	"github.com/eventboat/eventboat/internal/engine"
-	"github.com/eventboat/eventboat/internal/jobs"
-	"github.com/eventboat/eventboat/internal/runtimecfg"
-	"github.com/eventboat/eventboat/internal/store"
-	"github.com/eventboat/eventboat/internal/verify"
+	"github.com/riverpondlabs/eventboat/internal/config"
+	"github.com/riverpondlabs/eventboat/internal/engine"
+	"github.com/riverpondlabs/eventboat/internal/jobs"
+	"github.com/riverpondlabs/eventboat/internal/runtimecfg"
+	"github.com/riverpondlabs/eventboat/internal/store"
+	"github.com/riverpondlabs/eventboat/internal/verify"
 )
 
 // cmdTrigger manually fires a job pipeline once, optionally with parameters

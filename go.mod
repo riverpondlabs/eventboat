@@ -1,4 +1,4 @@
-module github.com/eventboat/eventboat
+module github.com/riverpondlabs/eventboat
 
 go 1.25.0
 

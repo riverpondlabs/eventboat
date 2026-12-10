@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/eventboat/eventboat/internal/store"
+	"github.com/riverpondlabs/eventboat/internal/store"
 )
 
 // leaseJobPipeline writes the job pipeline both lease subprocess tests use: a

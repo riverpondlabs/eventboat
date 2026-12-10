@@ -12,8 +12,8 @@ import (
 
 	"gopkg.in/yaml.v3"
 
-	"github.com/eventboat/eventboat/internal/fsname"
-	"github.com/eventboat/eventboat/internal/schema"
+	"github.com/riverpondlabs/eventboat/internal/fsname"
+	"github.com/riverpondlabs/eventboat/internal/schema"
 )
 
 // Result carries the outcome of loading one configuration file.

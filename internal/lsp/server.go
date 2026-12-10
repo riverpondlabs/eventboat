@@ -11,10 +11,10 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/eventboat/eventboat/internal/config"
-	"github.com/eventboat/eventboat/internal/registry"
-	"github.com/eventboat/eventboat/internal/registry/builtin"
-	"github.com/eventboat/eventboat/internal/verify"
+	"github.com/riverpondlabs/eventboat/internal/config"
+	"github.com/riverpondlabs/eventboat/internal/registry"
+	"github.com/riverpondlabs/eventboat/internal/registry/builtin"
+	"github.com/riverpondlabs/eventboat/internal/verify"
 )
 
 // Server is the Eventboat language server. One instance serves one stdio
