@@ -62,10 +62,13 @@ a human reads.
 
 `run.timezone` names an IANA zone for `run.schedule` (for example
 `Europe/Berlin`). Unset keeps the historical parser behavior: `time.Local`,
-and the cron `CRON_TZ=`/`TZ=` prefix still works. Setting both the field and
-a prefix is `cfg_run_timezone`; an unknown zone is the same code. Verify and
-the jobs scheduler share `internal/schedule.Parse`, so validation and firing
-can never disagree about the zone.
+and the cron `CRON_TZ=`/`TZ=` prefix still works. The prefix is deprecated
+(`cfg_deprecated`, a warning) because the modeled field is what the schema,
+status and scheduler understand; `eventboat config migrate --write` rewrites
+it without changing comments. Setting both the field and a prefix is
+`cfg_run_timezone`; an unknown zone is the same code. Verify and the jobs
+scheduler share `internal/schedule.Parse`, so validation and firing can never
+disagree about the zone.
 
 ## Secrets
 
@@ -150,6 +153,7 @@ Two commands make the resolved document visible without running anything:
 ```bash
 eventboat config show --config pipeline.yaml [--overlay prod.yaml] [--effective] \
   [--format yaml|json] [--no-redact]
+eventboat config migrate pipeline.yaml [--write]
 eventboat init --list
 eventboat init --recipe file-victorialogs --name collector [--out DIR|FILE|-] [--force]
 ```
@@ -168,6 +172,12 @@ stops at the framework boundary.
 default, because its output is meant for terminals, CI logs and review.
 `--no-redact` is an explicit opt-in for local inspection. The stored document
 is never mutated; both views clone it.
+
+`config migrate` currently performs one rewrite: a `run.schedule` with a
+`CRON_TZ=`/`TZ=` prefix becomes `run.timezone` plus the bare cron expression.
+It edits the YAML node tree, so comments and flow style survive; without
+`--write` it prints the result. A conflicting `run.timezone`, an unknown zone
+or a prefix without an expression is refused rather than guessed.
 
 `init` renders one of the embedded starter recipes (`file-victorialogs`,
 `kafka-to-file`, `http-fanin`) and verifies the result before writing. An
@@ -393,6 +403,7 @@ Every diagnostic code that exists in the code, by emitting layer. Severity
 | `cfg_run_mode` | error | `run.mode` not `continuous`/`job`/`batch` |
 | `cfg_run_schedule` | error | empty schedule, or schedule without `mode: job` |
 | `cfg_run_timezone` | error | `run.timezone` is not a known IANA zone, is empty, or conflicts with a `CRON_TZ=`/`TZ=` schedule prefix |
+| `cfg_deprecated` | warning | `run.schedule` still uses a `CRON_TZ=`/`TZ=` prefix; migrate it to `run.timezone` |
 | `cfg_run_overlap` | error | `run.overlap` not `skip|all|latest` |
 | `cfg_run_catchup` | error | `catchup_window` not a valid duration |
 | `cfg_run_skip` | error | `skip_if_successful` not a boolean |

@@ -2,6 +2,7 @@ package config
 
 import (
 	"fmt"
+	"strings"
 	"testing"
 )
 
@@ -38,6 +39,37 @@ func TestRunTimezoneRejectsInvalid(t *testing.T) {
 	}
 	if !found {
 		t.Fatalf("want cfg_run_timezone, got %+v", res.Diagnostics)
+	}
+}
+
+func TestCronPrefixIsDeprecated(t *testing.T) {
+	src := `apiVersion: eventboat/v1
+kind: Pipeline
+metadata: { name: tz-test }
+run: { mode: job, schedule: "TZ=Europe/Berlin 0 1 * * *" }
+sources:
+  in: { file: { path: in.jsonl, on_eof: stop } }
+sinks:
+  out: { depends_on: [in], debug: {} }
+`
+	res := LoadBytes("pipeline.yaml", []byte(src))
+	if res.Diagnostics.HasErrors() {
+		t.Fatalf("prefix-only schedule must stay supported: %+v", res.Diagnostics)
+	}
+	var found bool
+	for _, d := range res.Diagnostics {
+		if d.Code == "cfg_deprecated" {
+			found = true
+			if !strings.Contains(d.Message, "TZ=") || d.Line == 0 {
+				t.Fatalf("deprecation diagnostic = %+v", d)
+			}
+		}
+	}
+	if !found {
+		t.Fatalf("want cfg_deprecated for the TZ= prefix, got %+v", res.Diagnostics)
+	}
+	if res.Pipeline.Run.Timezone != "" {
+		t.Fatalf("timezone = %q, want the prefix still handled by the cron parser", res.Pipeline.Run.Timezone)
 	}
 }
 

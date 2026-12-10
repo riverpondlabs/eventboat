@@ -1,7 +1,7 @@
 eventboat — agent-native event router
 
 commands:
-  config     configuration utilities: merge a base pipeline with ordered overlays, or show the authored/effective document
+  config     configuration utilities: merge a base pipeline with ordered overlays, show the authored/effective document, or migrate deprecated spellings
   explain    deterministic walkthrough: symbolic, message-level with real CEL/Starlark, or --topology DAG render
   init       start a pipeline from a verified recipe (file-victorialogs, kafka-to-file, http-fanin)
   jobs       job run history: list or show (counts, parameters, dead letters)

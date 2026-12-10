@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"flag"
@@ -8,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/lynx-go/commands"
 	"gopkg.in/yaml.v3"
@@ -30,8 +32,10 @@ func cmdConfig(args []string, _ bool) int {
 		return cmdConfigMerge(args[1:])
 	case "show":
 		return cmdConfigShow(args[1:])
+	case "migrate":
+		return cmdConfigMigrate(args[1:])
 	default:
-		fmt.Fprintf(os.Stderr, "config: unknown subcommand %q (merge, show)\n", args[0])
+		fmt.Fprintf(os.Stderr, "config: unknown subcommand %q (merge, show, migrate)\n", args[0])
 		return 2
 	}
 }
@@ -141,6 +145,130 @@ func cmdConfigShow(args []string) int {
 	return 0
 }
 
+// cmdConfigMigrate rewrites the deprecated CRON_TZ=/TZ= schedule prefix into
+// run.timezone. It prints the document by default and only touches the file
+// with --write; comments and node styles survive because the edit is made on
+// the YAML node tree, not by re-encoding a generic map.
+func cmdConfigMigrate(args []string) int {
+	fs := flag.NewFlagSet("config migrate", flag.ContinueOnError)
+	write := fs.Bool("write", false, "rewrite FILE in place instead of printing the result")
+	if err := fs.Parse(args); err != nil {
+		return 2
+	}
+	if fs.NArg() != 1 {
+		fmt.Fprintln(os.Stderr, "config migrate: need exactly one pipeline file")
+		return 2
+	}
+	path := fs.Arg(0)
+	data, err := os.ReadFile(path)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "config migrate: %v\n", err)
+		return 1
+	}
+	out, changed, err := migrateCronPrefix(data)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "config migrate: %s: %v\n", path, err)
+		return 1
+	}
+	if !changed {
+		fmt.Fprintf(os.Stderr, "config migrate: %s: no CRON_TZ=/TZ= prefix to migrate\n", path)
+		return 0
+	}
+	if !*write {
+		_, _ = os.Stdout.Write(out)
+		return 0
+	}
+	info, err := os.Stat(path)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "config migrate: %v\n", err)
+		return 1
+	}
+	if err := os.WriteFile(path, out, info.Mode().Perm()); err != nil {
+		fmt.Fprintf(os.Stderr, "config migrate: %v\n", err)
+		return 1
+	}
+	fmt.Fprintf(os.Stderr, "config migrate: rewrote %s\n", path)
+	return 0
+}
+
+// migrateCronPrefix performs the one supported migration: run.schedule's
+// CRON_TZ=/TZ= prefix becomes run.timezone. A conflicting timezone field is
+// refused rather than silently overwritten, and the zone is validated now so
+// the rewritten file cannot fail verify for a typo.
+func migrateCronPrefix(data []byte) ([]byte, bool, error) {
+	var doc yaml.Node
+	if err := yaml.Unmarshal(data, &doc); err != nil {
+		return nil, false, err
+	}
+	if len(doc.Content) == 0 {
+		return data, false, nil
+	}
+	root := doc.Content[0]
+	run := mappingValueNode(root, "run")
+	if run == nil || run.Kind != yaml.MappingNode {
+		return data, false, nil
+	}
+	schedule := mappingValueNode(run, "schedule")
+	if schedule == nil || schedule.Kind != yaml.ScalarNode {
+		return data, false, nil
+	}
+	spec := strings.TrimSpace(schedule.Value)
+	rest := ""
+	for _, prefix := range []string{"CRON_TZ=", "TZ="} {
+		if strings.HasPrefix(spec, prefix) {
+			rest = spec[len(prefix):]
+			break
+		}
+	}
+	if rest == "" {
+		return data, false, nil
+	}
+	i := strings.IndexByte(rest, ' ')
+	if i <= 0 || strings.TrimSpace(rest[i+1:]) == "" {
+		return nil, false, fmt.Errorf("run.schedule %q has a timezone prefix but no cron expression", spec)
+	}
+	zone, expression := rest[:i], strings.TrimSpace(rest[i+1:])
+	if _, err := time.LoadLocation(zone); err != nil {
+		return nil, false, fmt.Errorf("run.schedule uses unknown timezone %q: %w", zone, err)
+	}
+	if existing := mappingValueNode(run, "timezone"); existing != nil {
+		if existing.Kind != yaml.ScalarNode || existing.Value != zone {
+			return nil, false, fmt.Errorf("run.timezone already exists with a different value; resolve the conflict manually")
+		}
+	} else {
+		run.Content = append(run.Content,
+			&yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: "timezone"},
+			&yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: zone},
+		)
+	}
+	schedule.Value = expression
+
+	var buf bytes.Buffer
+	enc := yaml.NewEncoder(&buf)
+	enc.SetIndent(2)
+	if err := enc.Encode(&doc); err != nil {
+		return nil, false, err
+	}
+	if err := enc.Close(); err != nil {
+		return nil, false, err
+	}
+	return buf.Bytes(), true, nil
+}
+
+// mappingValueNode returns the value node for key in a YAML mapping, nil
+// when the node is not a mapping or the key is absent.
+func mappingValueNode(mapping *yaml.Node, key string) *yaml.Node {
+	if mapping == nil || mapping.Kind != yaml.MappingNode {
+		return nil
+	}
+	for i := 0; i+1 < len(mapping.Content); i += 2 {
+		if mapping.Content[i].Value == key {
+			return mapping.Content[i+1]
+		}
+	}
+	return nil
+}
+
 // splitOutFlag accepts --out anywhere among the positional files; the
 // standard flag package stops at the first positional, and `config merge
 // base.yaml prod.yaml --out effective.yaml` is the natural spelling.
@@ -171,10 +299,10 @@ type configVerb struct{}
 
 func (v *configVerb) Name() string { return "config" }
 func (v *configVerb) Synopsis() string {
-	return "configuration utilities: merge a base pipeline with ordered overlays, or show the authored/effective document"
+	return "configuration utilities: merge a base pipeline with ordered overlays, show the authored/effective document, or migrate deprecated spellings"
 }
 func (v *configVerb) Usage() string {
-	return "eventboat config merge <base.yaml> <overlay.yaml> [<overlay.yaml> ...] [--out FILE] | eventboat config show --config <pipeline.yaml> [--overlay <overlay.yaml> ...] [--effective] [--format yaml|json] [--no-redact]"
+	return "eventboat config merge <base.yaml> <overlay.yaml> [<overlay.yaml> ...] [--out FILE] | eventboat config show --config <pipeline.yaml> [--overlay <overlay.yaml> ...] [--effective] [--format yaml|json] [--no-redact] | eventboat config migrate <pipeline.yaml> [--write]"
 }
 func (v *configVerb) Run(_ context.Context, env *commands.Environment, rest []string) error {
 	return exitErr(cmdConfig(rest, env.RootBools["json"]), v.Usage())

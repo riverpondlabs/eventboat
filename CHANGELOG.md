@@ -12,6 +12,12 @@ hygiene findings.
 
 ### Added
 
+- **Deprecation and migration for cron timezones**: a `run.schedule` using
+  the legacy `CRON_TZ=`/`TZ=` prefix still runs but now emits a
+  `cfg_deprecated` warning pointing at `run.timezone`. `eventboat config
+  migrate FILE [--write]` rewrites the prefix into the modeled field on the
+  YAML node tree (comments and flow style survive); conflicting or unknown
+  zones are refused rather than guessed.
 - **Runtime execution boundary for process plugins**: `plugins.allow_exec`
   (default `true`, preserving existing behavior) and
   `plugins.allowed_commands` (path.Match globs against `grpc.command[0]`) in

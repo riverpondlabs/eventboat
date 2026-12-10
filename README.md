@@ -279,6 +279,7 @@ eventboat lsp                  # language server over stdio
 eventboat schema --with-plugins # whole-document JSON Schema (editors/agents)
 eventboat config merge base.yaml overlays/prod.yaml --out prod.yaml  # base + overlay
 eventboat config show --config pipeline.yaml --effective             # resolved defaults
+eventboat config migrate pipeline.yaml --write                       # CRON_TZ= -> run.timezone
 eventboat init --recipe file-victorialogs --name collector           # verified starter
 eventboat verify --config base.yaml --overlay overlays/prod.yaml    # same merge, no file
 eventboat plugin catalog       # everything registered, with versions

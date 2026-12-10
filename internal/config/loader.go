@@ -574,6 +574,24 @@ func parseRun(file string, raw map[string]any, p *Pipeline, lines *lineIndex, re
 			Severity: "error", Code: "cfg_run_timezone", File: lines.file("run", "timezone"), Line: lines.line("run", "timezone"),
 			Message: "run.schedule already has a CRON_TZ=/TZ= prefix; do not also set run.timezone", Hint: "keep one: the prefix for a one-off migration, run.timezone for new pipelines",
 		})
+	} else if r.Timezone == "" {
+		schedule := strings.TrimSpace(r.Schedule)
+		for _, prefix := range []string{"CRON_TZ=", "TZ="} {
+			if !strings.HasPrefix(schedule, prefix) {
+				continue
+			}
+			rest := schedule[len(prefix):]
+			zone := rest
+			if i := strings.IndexByte(rest, ' '); i > 0 {
+				zone = rest[:i]
+			}
+			res.Diagnostics = append(res.Diagnostics, Diagnostic{
+				Severity: "warning", Code: "cfg_deprecated", File: lines.file("run", "schedule"), Line: lines.line("run", "schedule"),
+				Message: fmt.Sprintf("run.schedule uses the %s prefix (%s); prefer run.timezone", prefix, zone),
+				Hint:    "set run.timezone: " + zone + " and remove the prefix; `eventboat config migrate --write` rewrites it",
+			})
+			break
+		}
 	}
 	if v, ok := rm["overlap"]; ok {
 		s, ok := v.(string)
