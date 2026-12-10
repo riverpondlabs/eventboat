@@ -133,8 +133,10 @@ and inspect.
 - **LSP:** `eventboat lsp` — diagnostics from the real verify pipeline,
   completion over the plugin catalog and schemas, hover docs. Minimal VS
   Code launcher in [examples/editors/vscode](examples/editors/vscode).
-- **Schema export:** `eventboat plugin schema --all --dir schemas/` — an
-  offline JSON Schema bundle of every plugin for IDEs and agents.
+- **Schema export:** `eventboat schema --with-plugins` prints the whole
+  pipeline document schema (plugin fields in `$defs`); `eventboat plugin
+  schema --all --dir schemas/` exports the per-plugin bundle. Both are
+  generated from the same registry schemas, for editors and agents.
 
 **Extension ladder**
 
@@ -265,6 +267,7 @@ eventboat jobs show <run-id> --config examples/job-sync/pipeline.yaml
 eventboat mcp --stdio          # MCP over stdio — point your agent host here
 eventboat mcp --http           # MCP + Admin REST + SSE + read-only UI
 eventboat lsp                  # language server over stdio
+eventboat schema --with-plugins # whole-document JSON Schema (editors/agents)
 eventboat plugin catalog       # everything registered, with versions
 eventboat plugin schema --all --dir schemas/
 ```

@@ -18,14 +18,22 @@ tool and the admin UI all render the same structs.
 `LoadBytes(file, data)` (`internal/config/loader.go`) runs four passes:
 
 1. **Parse + env substitution.** The document parses into a `yaml.Node`;
-   every string scalar goes through `${VAR}` / `${?VAR}` substitution
-   (unset `${VAR}` is a `cfg_env_unset` error; unset `${?VAR}` omits the
-   key; substituted values are *never* re-scanned — single-pass, ruling D1).
+   every string scalar goes through `${VAR}`, `${?VAR}` and `${VAR:-default}`
+   substitution (unset `${VAR}` is a `cfg_env_unset` error; unset `${?VAR}`
+   omits the key; unset `${VAR:-default}` uses the fallback; `$$` is a literal
+   `$`, so `$${...}` survives both passes; substituted values are *never*
+   re-scanned — single-pass, ruling D1).
 2. **Structural decode** into generic maps.
 3. **Constants substitution.** `${constants.x}` expands (unknown constant =
-   error); `${parameters.x}` passes through untouched only in job pipelines
-   (`run.mode: job`) — anywhere else it is a `cfg_scope_unknown` error. The
-   optional marker `?` is only legal for plain environment variables.
+   error). A scalar that is exactly one reference keeps the constant's YAML
+   type (int/bool/list/map), so numeric constants work in typed fields;
+   embedded references interpolate scalars only (`cfg_constant_embed_type`
+   for list/map/null). `${parameters.x}` passes through untouched only in job
+   pipelines (`run.mode: job`) — anywhere else it is a `cfg_scope_unknown`
+   error. The optional marker `?` and `:-` defaults are only legal for plain
+   environment variables (`cfg_default_scope`). `$$` protects load-time
+   substitution; `${parameters.x}` is resolved later by the job runner, so
+   escaping a parameter token in a job pipeline is not supported.
 4. **Structural validation with whitelists**: top-level keys, `metadata.name`
    validation (metadata is a strictly checked mapping: unknown keys and a
    non-mapping value are errors), the `limits`/`run`/`parameters`/`hooks`/`telemetry`/`codecs`/`dlq`
@@ -48,6 +56,57 @@ first source in that order, explain picks its default entry node from it and
 the diagnostics iterate it, so a shuffled document still behaves like the one
 a human reads.
 
+## Whole-document JSON Schema
+
+`internal/schema/document.go` generates one JSON Schema for the entire
+pipeline document. It is registry-free (registry imports `schema`, not the
+other way round): callers hand it the plugin schemas they already have from
+`registry.Catalog()`.
+
+```bash
+eventboat schema                       # skeleton: plugin names known, blocks unvalidated
+eventboat schema --with-plugins        # plugin schemas embedded in $defs / $ref
+eventboat schema --with-plugins --out schemas/pipeline.schema.json
+```
+
+The default skeleton keeps plugin blocks as `true` and is valid standalone —
+no dangling `$ref`. `--with-plugins` copies each plugin's schema into
+`$defs/plugin_<section>_<name>` (stripping the nested `$schema` so the
+dialect does not reset), and the node property points at it. Framework
+vocabulary comes from `internal/schema`'s lists, so the generator has no
+second hand-written field inventory; a test pins every list against the
+generated tree.
+
+The committed golden is [`schemas/pipeline.schema.json`](../../schemas/pipeline.schema.json).
+Regenerate it after changing the framework vocabulary or a plugin config
+struct:
+
+```bash
+go run ./cmd/eventboat schema --with-plugins --out schemas/pipeline.schema.json
+```
+
+The schema rejects unknown top-level keys, multiple or unknown plugin keys at
+one node, and malformed `depends_on` shapes (`{}`, a list element with several
+keys, non-mapping attributes). A `grpc:` node's plugin key is statically
+unknown, so only that branch relaxes the plugin-key check; verify still
+enforces exactly one plugin key and validates the block against the manifest.
+Framework numeric/boolean fields accept a `${...}` string because constants
+and env substitution run before the loader sees the value — the schema
+validates the authored document, not the post-substitution one.
+
+Editors can attach it with:
+
+```yaml
+# yaml-language-server: $schema=https://raw.githubusercontent.com/riverpondlabs/eventboat/main/schemas/pipeline.schema.json
+```
+
+The LSP builds the same tree at startup (`--with-plugins` equivalent) and uses
+it for nested completion and hover (`batch.size`, `delivery.retries`,
+`run.mode`, `when.lang`, ...), falling back to the flat plugin projection when
+a path cannot be resolved. The schema is an authoring aid: `eventboat verify`
+remains the final authority for topology, expressions, cross-field rules and
+runtime semantics.
+
 ## The three-section topology
 
 `sources`, `transforms`, `sinks` — each node is `name: {plugin block, ...framework
@@ -68,6 +127,17 @@ or refuse). Edge attributes on a `depends_on` element: `when`, `route`,
 `buffer`, `delivery`, `required`. `when` accepts a string (CEL) or
 `{lang: cel|cesql, expr: "..."}`; `route` is sugar compiled to
 `meta.route == "<name>"` and is mutually exclusive with `when`.
+
+A `depends_on` mapping may list several upstreams in one block; `null` or
+`{}` means "no attributes". Map keys are sorted for deterministic IR/explain
+output (the YAML decoder has already lost their source order); the list form
+keeps document order and its elements stay single-key:
+
+```yaml
+depends_on:
+  enrich: { when: 'meta.region == "eu"' }
+  audit:  null
+```
 `edge_defaults` accepts only `delivery`, `required` and `buffer` — a global
 default predicate is a footgun and a default route is meaningless, so
 `when`/`route` there are `cfg_edge_defaults_field` errors (candidate 06).
@@ -166,7 +236,10 @@ Every diagnostic code that exists in the code, by emitting layer. Severity
 | `cfg_metadata_type` | error | `metadata` is not a mapping | `metadata must be a mapping` |
 | `cfg_name_invalid` | error | name violates charset/`..`/reserved-name rules | `metadata.name "con" must be 1-64 characters of [a-zA-Z0-9._-]...` |
 | `cfg_env_unset` | error | `${VAR}` references an unset variable | `environment variable TOKEN is not set` |
+| `cfg_env_syntax` | error | `${?VAR:-default}` combines the optional marker with a default, or a default contains a nested `${...}` reference | `${?TOKEN:-x} combines the optional marker '?' with a default` |
+| `cfg_default_scope` | error | `:-` used on a scoped reference (`${constants.x:-y}`) | `${constants.tier:-x}: the :- default is only valid for environment variables` |
 | `cfg_constant_unknown` | error | `${constants.x}` names an undeclared constant | `unknown constant "vip"` |
+| `cfg_constant_embed_type` | error | a list/map/null constant is embedded in text instead of standing as the whole scalar | `constant "tags" is a []interface {}; only scalars can be embedded in text` |
 | `cfg_scope_unknown` | error | unknown scope, `${parameters.*}` outside a job pipeline, or `?` on a scoped reference | `unknown scoped reference ${parameters.x}: parameters are only available in job pipelines` |
 
 ### Loader: sections
@@ -211,7 +284,7 @@ Every diagnostic code that exists in the code, by emitting layer. Severity
 | `cfg_multiple_plugins` | error | node has more than one plugin block |
 | `cfg_plugin_block_type` | error | source/sink plugin block is not a mapping |
 | `cfg_missing_depends_on` | error | transform/sink without `depends_on` |
-| `cfg_bad_depends_on` | error | `depends_on` not a name/list/single-key mapping; empty name; multi-key element; non-mapping attrs |
+| `cfg_bad_depends_on` | error | `depends_on` not a name/list/mapping; empty name or block; multi-key list element; attrs that are neither a mapping nor `null` |
 | `cfg_when_type` | error | `when` empty, not a string/object, or `expr` empty |
 | `cfg_when_lang` | error | `when.lang` not `cel`/`cesql` |
 | `cfg_when_route_exclusive` | error | `when` and `route` on one edge |

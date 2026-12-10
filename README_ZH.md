@@ -121,8 +121,9 @@ sinks:
 - **LSP：** `eventboat lsp`——诊断来自真实 verify 管线，按插件目录与
   Schema 补全，字段 hover 文档。最小 VS Code 接入见
   [examples/editors/vscode](examples/editors/vscode)。
-- **Schema 导出：** `eventboat plugin schema --all --dir schemas/`——
-  全部插件的离线 JSON Schema 包，供 IDE 与 Agent 消费。
+- **Schema 导出：** `eventboat schema --with-plugins` 输出整文档 Schema
+  （插件字段放进 `$defs`）；`eventboat plugin schema --all --dir schemas/`
+  导出逐插件包。两者都来自同一份注册表 schema，供 IDE 与 Agent 消费。
 
 **扩展阶梯**
 
@@ -240,6 +241,7 @@ eventboat jobs show <run-id> --config examples/job-sync/pipeline.yaml
 eventboat mcp --stdio          # MCP over stdio —— 接到你的 Agent 宿主
 eventboat mcp --http           # MCP + Admin REST + SSE + 只读控制台
 eventboat lsp                  # 语言服务器（stdio）
+eventboat schema --with-plugins # 整文档 JSON Schema（IDE/Agent）
 eventboat plugin catalog       # 全部已注册插件与版本
 eventboat plugin schema --all --dir schemas/
 ```

@@ -103,7 +103,9 @@ transform) — every step has a test that fails until you do it:
    (`internal/registry/builtin/register.go`). Cross-field rules JSON Schema
    cannot express stay in the build function.
 3. Regenerate the schema goldens (`go test ./internal/registry/builtin
-   -update-schemas`) and review the diff.
+   -update-schemas`) and the whole-document schema
+   (`go run ./cmd/eventboat schema --with-plugins --out
+   schemas/pipeline.schema.json`) and review both diffs.
 4. Catalog surfaces are automatic — `plugin catalog`, `plugin schema`, the
    MCP `catalog` tool and the LSP completion read the registry — but their
    tests may need the new entry.

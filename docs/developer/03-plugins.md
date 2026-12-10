@@ -11,7 +11,10 @@ carries a JSON Schema; configuration blocks are validated strictly against it
 (unknown fields are errors), which is the mechanism that keeps agents from
 inventing plugins or fields that do not exist (redesign-v3.md §5.6). The
 registry is a leaf package: it imports nothing internal, so any Go program —
-including your own build of eventboat — can register plugins into it.
+including your own build of eventboat — can register plugins into it. Those
+same schemas are embedded in the whole-document pipeline schema by
+`eventboat schema --with-plugins` (see
+[Configuration & diagnostics](04-config-pipeline.md#whole-document-json-schema)).
 
 ## The four kinds
 

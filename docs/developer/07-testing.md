@@ -19,7 +19,7 @@ in CI. The full suite is `go test ./...`; CI runs it with `-race`.
 | Engine invariants | `internal/engine/invariants_test.go` | the eight §6.2 reliability invariants, one test each |
 | Engine behavior | `internal/engine/*_test.go` | delivery, fan-out, split, transform plugins, wasm, CESQL, admission pooling |
 | Persistence/recovery | `internal/engine/commit_persist_test.go`, `retention_test.go`, `internal/store` | flush ordering, retention bounds, crash replay |
-| Golden tests | `internal/cli/testdata/help/`, `internal/registry/builtin/testdata/schemas/` | CLI help screens; generated plugin JSON Schemas |
+| Golden tests | `internal/cli/testdata/help/`, `internal/registry/builtin/testdata/schemas/`, `schemas/pipeline.schema.json` | CLI help screens; generated plugin JSON Schemas; the whole-document pipeline schema |
 | Contract tests | `internal/testrun` + `examples/*/tests/` | pipeline behavior through the real engine via suite YAML |
 | Integration | `internal/inttests/kafka`, `internal/inttests/soak` | real broker roundtrips; long-run stability (env-gated, need Docker) |
 | Benchmarks | `internal/engine`, `internal/lang/*`, `internal/wasmhost` | performance gates and the Starlark-vs-WASM comparison |
@@ -66,6 +66,12 @@ Three golden surfaces, each with its own regenerate flag:
   pin the JSON Schema generated from every builtin config struct. After
   changing a config struct: `go test ./internal/registry/builtin
   -update-schemas`. The test failure text tells you the flag.
+- **Whole-document schema golden**: `schemas/pipeline.schema.json` is
+  regenerated with
+  `go run ./cmd/eventboat schema --with-plugins --out schemas/pipeline.schema.json`.
+  `internal/schema` also compiles the generated schema and validates every
+  `examples/*/pipeline.yaml`, so an example that drifts from the vocabulary
+  fails before the acceptance gate.
 - **Protobuf descriptor golden**: `internal/registry/builtin/testdata/example.descr`,
   regenerated with `-update-descr` (the protobuf codec test's fixture; no
   protoc involved).

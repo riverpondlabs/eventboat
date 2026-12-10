@@ -12,6 +12,23 @@ hygiene findings.
 
 ### Added
 
+- **Whole-document JSON Schema and `eventboat schema`**: one schema now
+  describes the entire pipeline document, generated from the same
+  `internal/schema` vocabulary and registry plugin schemas that verify uses.
+  `eventboat schema` prints a self-contained skeleton (plugin names known,
+  blocks unvalidated); `--with-plugins` embeds every registered plugin schema
+  in `$defs` and points node properties at it, and `--out FILE` writes the
+  result. The committed golden is `schemas/pipeline.schema.json`; a test
+  regenerates it byte-for-byte and compiles + validates every
+  `examples/*/pipeline.yaml`. The schema rejects unknown top-level keys,
+  multiple/unknown plugin keys at a node and malformed `depends_on` shapes;
+  a `grpc:` node's statically unknown plugin key is the one deliberate
+  relaxation (verify still enforces exactly one). Framework numeric/boolean
+  fields accept `${...}` strings because substitution runs before the loader,
+  so the schema validates authored YAML rather than the resolved document.
+  The LSP builds the same tree at startup and now completes and hovers nested
+  fields (`batch.size`, `delivery.retries`, `run.mode`, `when.lang`, ...),
+  falling back to the flat plugin projection when a path is ambiguous.
 - **`run.mode: batch` — pipelines that run to completion** (spec v1.24):
   a continuous-shaped pipeline whose sources terminate (a `file` source with
   the new `on_eof: stop`) makes `eventboat run` exit BY ITSELF once the
@@ -261,9 +278,31 @@ hygiene findings.
   `replace` directives, the proto `go_package` and its regenerated stubs, and
   the install/import snippets and source links in the docs follow. The public
   Go API is unchanged; only the import path moves.
+- **Constants keep their YAML type, and environment references gained
+  defaults**: a scalar that is exactly one `${constants.x}` now expands to the
+  constant's int/bool/list/map value instead of its string form, so numeric
+  constants work in typed fields (`batch.size`, `workers`, ...). Embedded
+  references still interpolate, but only scalars — a list/map/null embedded in
+  text is now `cfg_constant_embed_type` instead of Go-syntax garbage.
+  `${VAR:-default}` uses a fallback when the variable is unset; `${?VAR}` is
+  unchanged; `?` combined with `:-` is `cfg_env_syntax`, and `:-` on a scoped
+  reference is `cfg_default_scope`. `$$` is now a literal `$`, so
+  `$${NOT_SET}` survives both passes as `${NOT_SET}` and `$${constants.x}` is
+  never substituted. The `$$` change is deliberate: previously
+  `$${VAR}` substituted `VAR` and left a leading `$`.
+- **A `depends_on` mapping may declare several upstreams**: keys are sorted
+  for deterministic IR/explain output (the YAML decoder has already lost
+  source order), `null`/`{}` mean no attributes, and the list form keeps
+  document order with single-key elements. `edge_defaults` and per-edge
+  attribute rules are unchanged.
 
 ### Fixed
 
+- **Test-suite path containment is cross-platform**: `resolveUnder` now treats
+  `\` as a separator for the escape check, so a `..\..\escape.yaml` suite
+  reference is rejected on POSIX too (it was only a plain filename byte there,
+  which slipped past `filepath.Rel`); the same spelling was already rejected
+  on Windows.
 - **The checkpoint could cross a durable-but-undelivered row** (adversarial
   review of the log-collection plan, red team B): `advanceLocked` treated a
   missing outstanding entry as committed, so a spool seq that was appended but
