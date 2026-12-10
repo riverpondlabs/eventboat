@@ -93,10 +93,30 @@ func Handler(svc *ops.Service, metricsHandler http.Handler, mcpHandler http.Hand
 	// --- write surface (verify-first inside ops.Deploy) ---
 	mux.HandleFunc("POST /admin/deploy", func(w http.ResponseWriter, r *http.Request) {
 		var in struct {
-			Config string `json:"config"`
-			DryRun bool   `json:"dry_run"`
+			Config  string   `json:"config"`
+			Configs []string `json:"configs"`
+			DryRun  bool     `json:"dry_run"`
 		}
 		if !body(w, r, &in) {
+			return
+		}
+		if len(in.Configs) > 0 {
+			if in.Config != "" {
+				fail(w, http.StatusBadRequest, fmt.Errorf("deploy: config and configs are mutually exclusive"))
+				return
+			}
+			var out []map[string]any
+			var err error
+			if in.DryRun {
+				out, err = svc.DryRunDeployAll(in.Configs)
+			} else {
+				out, err = svc.DeployAll(r.Context(), in.Configs)
+			}
+			if err != nil {
+				fail(w, http.StatusBadRequest, err)
+				return
+			}
+			writeJSON(w, http.StatusOK, map[string]any{"pipelines": out})
 			return
 		}
 		var summary map[string]any

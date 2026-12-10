@@ -136,6 +136,34 @@ func TestAdminRESTSurface(t *testing.T) {
 		t.Fatalf("bad dry-run diagnostics: %s", out)
 	}
 
+	// A configs batch is one release: every document is verified before any
+	// starts, and the response lists each deployed pipeline.
+	tiny2 := `
+apiVersion: eventboat/v1
+kind: Pipeline
+metadata: { name: tiny2 }
+sources:
+  in:
+    decoder: json
+    file: { path: tiny2.jsonl }
+sinks:
+  out:
+    depends_on: [in]
+    debug: {}
+`
+	batchBody, _ := json.Marshal(map[string]any{"configs": []string{tinyPipeline, tiny2}})
+	if out := post("/admin/deploy", string(batchBody), http.StatusOK); !strings.Contains(out, `"pipelines"`) || !strings.Contains(out, `"tiny2"`) {
+		t.Fatalf("batch summary = %s", out)
+	}
+	if status := get("/admin/status.json", 200); !strings.Contains(status, `"tiny2"`) {
+		t.Fatalf("batch deploy missing from status: %s", status)
+	}
+	post("/admin/deploy", `{"config":"kind: Pipeline\n","configs":["x"]}`, http.StatusBadRequest)
+	badBatch, _ := json.Marshal(map[string]any{"configs": []string{tiny2, "kind: Pipeline\n"}})
+	if body := post("/admin/deploy", string(badBatch), http.StatusBadRequest); !strings.Contains(body, "nothing was applied") {
+		t.Fatalf("bad batch diagnostics = %s", body)
+	}
+
 	// Catalog and the UI are served.
 	if cat := get("/admin/catalog.json", 200); !strings.Contains(cat, `"sources"`) {
 		t.Fatalf("catalog broken: %.200s", cat)

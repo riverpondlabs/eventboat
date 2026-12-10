@@ -120,11 +120,28 @@ func NewServer(svc *ops.Service, name, version string) *mcp.Server {
 	// --- write tools (all verify-first) ---
 
 	mcp.AddTool(server, &mcp.Tool{Name: "deploy",
-		Description: "Deploy a pipeline configuration (YAML text): verify first — a failing verify rejects the deploy with diagnostics — then drain any previous instance and start the new one. dry_run=true returns the semantic diff (nodes, edges, labels, pipeline fields) without writing or restarting anything."},
+		Description: "Deploy a pipeline configuration (YAML text): verify first — a failing verify rejects the deploy with diagnostics — then drain any previous instance and start the new one. configs deploys a whole release instead: every document is verified before anything starts, and a failure midway restores the pipelines already applied. dry_run=true returns the semantic diff (nodes, edges, labels, pipeline fields) without writing or restarting anything."},
 		func(ctx context.Context, req *mcp.CallToolRequest, in struct {
-			Config string `json:"config" jsonschema:"the full pipeline YAML text"`
-			DryRun bool   `json:"dry_run,omitempty" jsonschema:"report the diff without deploying"`
+			Config  string   `json:"config,omitempty" jsonschema:"the full pipeline YAML text (mutually exclusive with configs)"`
+			Configs []string `json:"configs,omitempty" jsonschema:"a set of pipeline YAML documents deployed as one release: all verify before any starts, a failure midway restores the applied ones"`
+			DryRun  bool     `json:"dry_run,omitempty" jsonschema:"report the diff without deploying"`
 		}) (*mcp.CallToolResult, any, error) {
+			if len(in.Configs) > 0 {
+				if in.Config != "" {
+					return nil, nil, fmt.Errorf("deploy: config and configs are mutually exclusive")
+				}
+				var out []map[string]any
+				var err error
+				if in.DryRun {
+					out, err = svc.DryRunDeployAll(in.Configs)
+				} else {
+					out, err = svc.DeployAll(ctx, in.Configs)
+				}
+				if err != nil {
+					return nil, nil, err
+				}
+				return textResult(map[string]any{"pipelines": out}), any(nil), nil
+			}
 			var summary map[string]any
 			var err error
 			if in.DryRun {

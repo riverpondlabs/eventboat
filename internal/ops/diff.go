@@ -74,10 +74,17 @@ func (s *Service) DryRunDeploy(configContent string) (map[string]any, error) {
 	if res.Pipeline == nil {
 		return nil, fmt.Errorf("dry run rejected: verify failed:\n%s", res.Diagnostics.ErrorLines())
 	}
-	cfg := res.Config
-	if err := s.checkExecPolicy(cfg); err != nil {
+	if err := s.checkExecPolicy(res.Config); err != nil {
 		return nil, err
 	}
+	return s.dryRunVerified(res, configContent), nil
+}
+
+// dryRunVerified builds the summary for an already-verified document
+// (DryRunDeployAll reuses its batch verification this way).
+func (s *Service) dryRunVerified(res *verify.Result, configContent string) map[string]any {
+	deployDir := filepath.Join(s.opts.DataDir, "pipelines")
+	cfg := res.Config
 
 	var diff DeploymentDiff
 	if old := s.named(cfg.Name); old != nil {
@@ -102,7 +109,7 @@ func (s *Service) DryRunDeploy(configContent string) (map[string]any, error) {
 		"changed":     diff.Changed,
 		"identical":   diff.Identical,
 		"diff":        diff,
-	}, nil
+	}
 }
 
 func pipelineMode(cfg *config.Pipeline) string {

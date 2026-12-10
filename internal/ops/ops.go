@@ -339,6 +339,18 @@ func (s *Service) Deploy(ctx context.Context, configContent string) (map[string]
 	if res.Pipeline == nil {
 		return nil, fmt.Errorf("deploy rejected: verify failed:\n%s", res.Diagnostics.ErrorLines())
 	}
+	return s.deployVerified(ctx, res, configContent)
+}
+
+// deployVerified installs one already-verified document. The caller does not
+// hold the pipeline's lifecycle mutex; this acquires it, which is the same
+// serialization Deploy has always used. Batch deploys reuse the verification
+// they performed up front instead of parsing the document twice.
+func (s *Service) deployVerified(ctx context.Context, res *verify.Result, configContent string) (map[string]any, error) {
+	deployDir := filepath.Join(s.opts.DataDir, "pipelines")
+	if err := os.MkdirAll(deployDir, 0o755); err != nil {
+		return nil, err
+	}
 	lk := s.lifecycle(res.Config.Name)
 	lk.Lock()
 	defer lk.Unlock()

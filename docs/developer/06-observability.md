@@ -132,7 +132,7 @@ mandatory token. JSON request bodies are capped at 8 MiB
 | GET | `/admin/tail/{node}?n=` | recent sampled deliveries for one node |
 | GET | `/admin/dlq/{pipeline}?since=&where=` | dead-letter query (`since` duration, `where` CEL predicate over `{payload, meta}` compiled with the pipeline's constants); response is **redacted** |
 | GET | `/admin/catalog.json` | the plugin catalog with versions and schemas |
-| POST | `/admin/deploy` | body `{"config": <yaml>, "dry_run": bool}`; verify-first, deploy rejected on any verify error; `dry_run` returns the semantic diff (nodes, edges, labels, pipeline fields) without writing or restarting |
+| POST | `/admin/deploy` | body `{"config": <yaml>, "dry_run": bool}` or `{"configs": [<yaml>, ...], "dry_run": bool}`; verify-first, deploy rejected on any verify error. A `configs` batch is one release: every document verifies before any starts, and a failure midway restores the pipelines already applied. `dry_run` returns the semantic diff(s) (nodes, edges, labels, pipeline fields) without writing or restarting |
 | POST | `/admin/trigger/{pipeline}` | body `{"parameters": {...}, "wait": bool}`; fires a job run |
 | POST | `/admin/replay` | body `{"pipeline", "ids", "at"}`; re-injects dead letters |
 | POST | `/admin/drain/{pipeline}` | stop sources, wait for in-flight commit; stays deployed |
@@ -163,6 +163,18 @@ identically on CLI, MCP and Admin. `deploy` also accepts `dry_run`: the
 returned diff names nodes/edges added, removed or changed, label and
 constant keys, and the pipeline areas that differ — never config values,
 which may carry substituted credentials.
+
+`deploy` also accepts `configs` (REST: a `configs` array in the body; MCP:
+the `configs` field) to deploy a **set** as one release. Verification and the
+execution policy run for every document before anything is written, so one
+invalid document rejects the whole batch with all diagnostics; duplicates in
+the set are rejected too. Documents then deploy in order, and a failure
+midway restores the pipelines already replaced to their pre-batch bytes
+(removing ones the batch created) — a compensating transaction, not
+cross-process atomicity, since each pipeline is its own engine. If the
+restore itself fails (for example a store lease held by another process) the
+error says which pipelines it could not put back. `dry_run` on a batch
+returns the per-document diff list under `pipelines` and writes nothing.
 
 Every deployed instance carries a deployment identity in the status snapshot:
 `config_hash` is the SHA-256 of the submitted YAML bytes (before env/secret

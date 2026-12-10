@@ -12,6 +12,16 @@ hygiene findings.
 
 ### Added
 
+- **Batch deploys (one release, all-or-nothing verification)**: `deploy`
+  accepts `configs` — a `configs` array on `POST /admin/deploy` or the MCP
+  `deploy` tool's `configs` field — and verifies every document (and the
+  execution policy, and duplicate names) before anything is written, so one
+  invalid document rejects the whole set with all diagnostics. Documents then
+  deploy in order; a failure midway restores the pipelines already replaced
+  to their pre-batch bytes and removes ones the set created, reporting any
+  restore that itself fails. `dry_run` on a batch returns the per-document
+  diffs under `pipelines` and writes nothing. Single-document `config`
+  deploys are unchanged; `config` and `configs` are mutually exclusive.
 - **Reload failures in status**: a SIGHUP reload that rejects a file for an
   already-deployed pipeline leaves the old version running and records
   `last_reload_error` / `last_reload_at` in that pipeline's

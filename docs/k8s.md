@@ -33,7 +33,9 @@ ready manifest. The essentials:
   /admin/status.json` explains a rollout that did not take effect. A changed
   deploy keeps the previous document, so
   `POST /admin/rollback/{pipeline}` (or MCP `rollback`) verifies and restores
-  it if a rollout is bad. SIGHUP does not
+  it if a rollout is bad. When a release changes several pipelines at once,
+  POST `{"configs": [...]}` to `/admin/deploy`: the whole set verifies before
+  any starts, and a failure midway restores the ones already applied. SIGHUP does not
   prune by default, so either start the daemon with `--prune` (the mounted
   directory becomes authoritative) or undeploy a removed pipeline explicitly
   with `POST /admin/remove/{pipeline}` (or the MCP `remove` tool), which also
