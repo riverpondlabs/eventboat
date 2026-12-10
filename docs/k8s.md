@@ -27,9 +27,13 @@ ready manifest. The essentials:
   bytes match the deployed copy is skipped). `--recursive` also scans
   subdirectories (hidden directories such as `.git` are skipped) for
   per-team layouts; pipelines remain keyed by `metadata.name`, so names must
-  stay unique across subdirectories. A changed deploy keeps the
-  previous document, so `POST /admin/rollback/{pipeline}` (or MCP
-  `rollback`) verifies and restores it if a rollout is bad. SIGHUP does not
+  stay unique across subdirectories. A file that fails verification does not
+  touch the running instance — it appears as `last_reload_error` (with
+  `last_reload_at`) in that pipeline's status, so `kubectl exec ... curl
+  /admin/status.json` explains a rollout that did not take effect. A changed
+  deploy keeps the previous document, so
+  `POST /admin/rollback/{pipeline}` (or MCP `rollback`) verifies and restores
+  it if a rollout is bad. SIGHUP does not
   prune by default, so either start the daemon with `--prune` (the mounted
   directory becomes authoritative) or undeploy a removed pipeline explicitly
   with `POST /admin/remove/{pipeline}` (or the MCP `remove` tool), which also

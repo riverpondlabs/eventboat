@@ -12,6 +12,13 @@ hygiene findings.
 
 ### Added
 
+- **Reload failures in status**: a SIGHUP reload that rejects a file for an
+  already-deployed pipeline leaves the old version running and records
+  `last_reload_error` / `last_reload_at` in that pipeline's
+  `/admin/status.json` entry (attributed only when the document names a
+  pipeline; nameless docs stay on stderr). It is distinct from instance
+  `status`/`error`, and any successful write — deploy, rollback, remove, or a
+  reload that finds the file matching the deployed bytes — clears it.
 - **Recursive config directories**: `run --config-dir DIR --recursive` and
   `mcp --config-dir DIR --recursive` scan subdirectories (hidden
   directories are skipped), covering per-team layouts without merging files

@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/riverpondlabs/eventboat/internal/ops"
@@ -151,6 +152,44 @@ sinks:
 	if n, _, err := reloadDir(ctx, svc, dir, dataDir, false, false); err == nil {
 		t.Fatalf("broken reload = %d, nil; want the verify error", n)
 	}
+
+	// The rejection is attributed to the pipeline it was meant to replace,
+	// while the previously deployed version keeps running; the next good
+	// reload clears the record.
+	st := reloadStatus(t, svc, "reload")
+	if st.Status != "running" || !strings.Contains(st.LastReloadError, "deploy rejected") {
+		t.Fatalf("after broken reload: status %q, reload error %q", st.Status, st.LastReloadError)
+	}
+	write(`
+apiVersion: eventboat/v1
+kind: Pipeline
+metadata: { name: reload }
+sources:
+  in:
+    decoder: json
+    file: { path: in.jsonl, poll_every_ms: 250 }
+sinks:
+  out:
+    depends_on: [in]
+    debug: {}
+`)
+	if n, _, err := reloadDir(ctx, svc, dir, dataDir, false, false); err != nil || n != 1 {
+		t.Fatalf("fixed reload = %d, %v; want 1, nil", n, err)
+	}
+	if st := reloadStatus(t, svc, "reload"); st.LastReloadError != "" || !st.LastReloadAt.IsZero() {
+		t.Fatalf("fixed reload kept record %q at %v", st.LastReloadError, st.LastReloadAt)
+	}
+}
+
+func reloadStatus(t *testing.T, svc *ops.Service, name string) ops.PipelineStatus {
+	t.Helper()
+	for _, st := range svc.Status() {
+		if st.Pipeline == name {
+			return st
+		}
+	}
+	t.Fatalf("pipeline %q not in status", name)
+	return ops.PipelineStatus{}
 }
 
 // Recursive mode walks subdirectories (tenant/team layouts) but ignores

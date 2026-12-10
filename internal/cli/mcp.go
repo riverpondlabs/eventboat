@@ -272,17 +272,26 @@ func reloadDir(ctx context.Context, svc *ops.Service, dir, dataDir string, prune
 			name = filepath.Base(path)
 		}
 		lr := config.LoadBytes(filepath.ToSlash(name), content)
+		pipeline := ""
 		if lr.Pipeline == nil || lr.Pipeline.Name == "" {
 			// Without a name we cannot tell which deployed pipeline this
 			// file owns, so a later prune would be unsafe.
 			complete = false
 		} else {
-			desired[lr.Pipeline.Name] = true
-			if prev, err := os.ReadFile(filepath.Join(dataDir, "pipelines", lr.Pipeline.Name+".yaml")); err == nil && bytes.Equal(prev, content) {
+			pipeline = lr.Pipeline.Name
+			desired[pipeline] = true
+			if prev, err := os.ReadFile(filepath.Join(dataDir, "pipelines", pipeline+".yaml")); err == nil && bytes.Equal(prev, content) {
+				// The deployed bytes are the file's bytes: a failure recorded
+				// by an earlier reload no longer describes the instance.
+				svc.ClearReloadFailure(pipeline)
 				continue // unchanged
 			}
 		}
 		if _, err := svc.Deploy(ctx, string(content)); err != nil {
+			// Attribute the rejection to the pipeline it was meant to replace,
+			// so status can answer "the new config did not take effect". A
+			// file too broken to name stays on stderr only.
+			svc.RecordReloadFailure(pipeline, fmt.Sprintf("%s: %v", filepath.ToSlash(name), err))
 			keep(fmt.Errorf("%s: %w", path, err))
 			continue
 		}

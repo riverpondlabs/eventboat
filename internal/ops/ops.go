@@ -73,6 +73,12 @@ type Service struct {
 	pipelines  map[string]*managed
 	lifecycles map[string]*sync.Mutex // per-pipeline lifecycle serialization
 
+	// reloadMu guards reloadErrs: the last directory-reload failure per
+	// pipeline. It is written only by the reload loop (Record/Clear) and read
+	// by Status, never while mu is held elsewhere — no lock-order inversion.
+	reloadMu   sync.Mutex
+	reloadErrs map[string]reloadFailure
+
 	tailMu sync.Mutex
 	tails  map[string][]TailEntry // node → recent deliveries (bounded)
 
@@ -380,6 +386,9 @@ func (s *Service) deployLocked(ctx context.Context, res *verify.Result, configCo
 		s.drop(cfg.Name, old)
 		return nil, err
 	}
+	// The deployed bytes are now the verified config, whatever the last
+	// directory reload said: a stale failure would misreport the instance.
+	s.ClearReloadFailure(cfg.Name)
 	s.emit("deploy", map[string]any{
 		"pipeline": cfg.Name, "mode": m.kind, "replaced": previous,
 		"config_hash": m.hash, "generation": m.generation,
@@ -768,22 +777,27 @@ func (s *Service) Names() []string {
 // Status snapshots every deployed pipeline (rates are deltas over the last
 // snapshot window).
 type PipelineStatus struct {
-	Pipeline     string            `json:"pipeline"`
-	Mode         string            `json:"mode"`
-	Status       string            `json:"status"`
-	Error        string            `json:"error,omitempty"`
-	ConfigHash   string            `json:"config_hash"`
-	Generation   int64             `json:"generation"`
-	DeployedAt   time.Time         `json:"deployed_at"`
-	Labels       map[string]string `json:"labels,omitempty"`
-	Nodes        []NodeStatus      `json:"nodes"`
-	InFlight     int               `json:"in_flight"`
-	Checkpoint   int64             `json:"checkpoint"`
-	MessagesIn   int64             `json:"messages_in"`
-	Committed    int64             `json:"committed"`
-	DeadLettered int64             `json:"dead_lettered"`
-	MsgPerSec    float64           `json:"messages_per_sec"`
-	RecentRuns   []store.JobRun    `json:"recent_runs,omitempty"`
+	Pipeline   string            `json:"pipeline"`
+	Mode       string            `json:"mode"`
+	Status     string            `json:"status"`
+	Error      string            `json:"error,omitempty"`
+	ConfigHash string            `json:"config_hash"`
+	Generation int64             `json:"generation"`
+	DeployedAt time.Time         `json:"deployed_at"`
+	Labels     map[string]string `json:"labels,omitempty"`
+	// LastReloadError reports the most recent directory reload (SIGHUP) that
+	// rejected a new version of this pipeline; the deployed instance keeps
+	// running and Status stays `running`. Cleared by any successful write.
+	LastReloadError string         `json:"last_reload_error,omitempty"`
+	LastReloadAt    time.Time      `json:"last_reload_at,omitzero"`
+	Nodes           []NodeStatus   `json:"nodes"`
+	InFlight        int            `json:"in_flight"`
+	Checkpoint      int64          `json:"checkpoint"`
+	MessagesIn      int64          `json:"messages_in"`
+	Committed       int64          `json:"committed"`
+	DeadLettered    int64          `json:"dead_lettered"`
+	MsgPerSec       float64        `json:"messages_per_sec"`
+	RecentRuns      []store.JobRun `json:"recent_runs,omitempty"`
 }
 
 type NodeStatus struct {
@@ -810,6 +824,9 @@ func (s *Service) Status() []PipelineStatus {
 			Pipeline: m.name, Mode: m.kind, Status: m.status, Error: m.err,
 			ConfigHash: m.hash, Generation: m.generation, DeployedAt: m.deployedAt,
 			Labels: cloneLabels(m.cfg.Labels),
+		}
+		if f, ok := s.lastReloadFailure(m.name); ok {
+			st.LastReloadError, st.LastReloadAt = f.err, f.at
 		}
 		m.mu.Unlock()
 		for _, name := range m.cfg.Order {
@@ -1178,6 +1195,7 @@ func (s *Service) Remove(pipeline string) error {
 		return fmt.Errorf("remove: pipeline %q did not stop within the drain bound; runs may still be executing", pipeline)
 	}
 	s.drop(pipeline, m)
+	s.ClearReloadFailure(pipeline)
 	s.rateMu.Lock()
 	delete(s.lastSnap, pipeline)
 	s.rateMu.Unlock()

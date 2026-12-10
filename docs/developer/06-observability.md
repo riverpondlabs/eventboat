@@ -180,6 +180,15 @@ and one unreadable or unnamed document suppresses it for that reload. Without
 it, removal is the explicit `remove` operation, which deletes the deployed
 and rollback copies while retaining the pipeline's store.
 
+A reload that rejects a file for an already-deployed pipeline leaves the old
+version running and records why: `last_reload_error` (with `last_reload_at`)
+in that pipeline's status, attributed only when the document names a
+pipeline. It is not an instance failure — `status` stays `running` — and any
+successful write path (`deploy`, `rollback`, `remove`, or a later reload that
+finds the file matching the deployed bytes) clears it. Without this, an agent
+could only answer “the new config did not take effect” from the daemon's
+stderr.
+
 `metadata.labels` ride the same status snapshot, and `status` accepts a label
 selector in both surfaces: `GET /admin/status.json?labelSelector=env%3Dprod`
 or the MCP `status` tool's `labelSelector`. Terms are comma-separated
