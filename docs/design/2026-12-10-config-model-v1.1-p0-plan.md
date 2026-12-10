@@ -497,5 +497,5 @@ W1-1 ─> W3-2
 - [x] `verify/run/explain --overlay` 可用；overlay 错误指向 overlay 文件行号
 - [x] `config show --effective` 输出可回验，默认脱敏
 - [x] 三个 `init` 配方生成后直接 verify 通过
-- [ ] `go test ./...`、`-race`、`golangci-lint`、sitegen 链接检查全绿
-- [ ] changelog 记录 `$$` 行为变化与新命令
+- [x] `go test ./...`、`-race`、`go vet`、`go mod tidy -diff`、sitegen 链接检查全绿（本机未安装 `golangci-lint`，以 `go vet` 代替）
+- [x] changelog 记录 `$$` 行为变化与新命令
