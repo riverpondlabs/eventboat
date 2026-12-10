@@ -193,6 +193,26 @@ or a recipe that fails verify leaves the filesystem untouched. `--out DIR`
 writes `<DIR>/<name>.yaml`, `--out FILE` writes that file, and `--out -`
 prints to stdout.
 
+## Comparing configs (drift and review)
+
+`config diff` loads both sides through the same verify composition as a
+deploy and reports the semantic difference — not a textual diff:
+
+```bash
+eventboat config diff before.yaml after.yaml
+eventboat [--json] config diff pipeline.yaml --deployed orders --data-dir data
+```
+
+The second form compares a source file with the copy the daemon deployed at
+`<data-dir>/pipelines/<name>.yaml`, answering "is the file on disk what is
+running?". Output lists nodes and edges added, removed or changed (with
+field groups such as `plugin`, `config`, `workers`), label and constant keys,
+and pipeline areas (`run`, `limits`, ...). Values are never printed: a
+plugin block may carry substituted credentials. `identical` distinguishes
+byte-identical files from semantic equality. The Admin/MCP `deploy` dry run
+returns the same diff shape against the live instance without writing or
+restarting anything.
+
 ## Whole-document JSON Schema
 
 `internal/schema/document.go` generates one JSON Schema for the entire

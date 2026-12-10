@@ -22,9 +22,9 @@ import (
 // document operation: it does not substitute environment variables, resolve
 // constants or validate plugins, so `eventboat config merge` can produce the
 // input for a later `verify` without requiring the deployment's environment.
-func cmdConfig(args []string, _ bool) int {
+func cmdConfig(args []string, jsonOut bool) int {
 	if len(args) == 0 {
-		fmt.Fprintln(os.Stderr, "config: missing subcommand (merge)")
+		fmt.Fprintln(os.Stderr, "config: missing subcommand (merge, show, migrate, diff)")
 		return 2
 	}
 	switch args[0] {
@@ -34,8 +34,10 @@ func cmdConfig(args []string, _ bool) int {
 		return cmdConfigShow(args[1:])
 	case "migrate":
 		return cmdConfigMigrate(args[1:])
+	case "diff":
+		return cmdConfigDiff(args[1:], jsonOut)
 	default:
-		fmt.Fprintf(os.Stderr, "config: unknown subcommand %q (merge, show, migrate)\n", args[0])
+		fmt.Fprintf(os.Stderr, "config: unknown subcommand %q (merge, show, migrate, diff)\n", args[0])
 		return 2
 	}
 }
@@ -299,10 +301,10 @@ type configVerb struct{}
 
 func (v *configVerb) Name() string { return "config" }
 func (v *configVerb) Synopsis() string {
-	return "configuration utilities: merge a base pipeline with ordered overlays, show the authored/effective document, or migrate deprecated spellings"
+	return "configuration utilities: merge a base pipeline with ordered overlays, show the authored/effective document, migrate deprecated spellings, or diff two configs / a config against its deployed copy"
 }
 func (v *configVerb) Usage() string {
-	return "eventboat config merge <base.yaml> <overlay.yaml> [<overlay.yaml> ...] [--out FILE] | eventboat config show --config <pipeline.yaml> [--overlay <overlay.yaml> ...] [--effective] [--format yaml|json] [--no-redact] | eventboat config migrate <pipeline.yaml> [--write]"
+	return "eventboat config merge <base.yaml> <overlay.yaml> [<overlay.yaml> ...] [--out FILE] | eventboat config show --config <pipeline.yaml> [--overlay <overlay.yaml> ...] [--effective] [--format yaml|json] [--no-redact] | eventboat config migrate <pipeline.yaml> [--write] | eventboat config diff <before.yaml> <after.yaml> | eventboat config diff <source.yaml> --deployed NAME [--data-dir DIR]"
 }
 func (v *configVerb) Run(_ context.Context, env *commands.Environment, rest []string) error {
 	return exitErr(cmdConfig(rest, env.RootBools["json"]), v.Usage())

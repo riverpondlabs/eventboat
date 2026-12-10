@@ -18,7 +18,10 @@ hygiene findings.
   change: nodes added/removed/changed, edges, `metadata.labels` and
   constant keys, and pipeline-level areas (`run`, limits, telemetry, ...).
   Nothing is written or restarted, and the diff never echoes config values
-  (a plugin block may contain substituted credentials).
+  (a plugin block may contain substituted credentials). The same comparison
+  is available offline: `eventboat config diff BEFORE AFTER`, or
+  `config diff SOURCE --deployed NAME --data-dir DIR` against the daemon's
+  deployed copy.
 - **Examples in plugin schemas**: config structs accept an
   `examples=a|b` schema tag on scalar fields, and registrations accept
   `registry.WithExample(config)` for a minimal block. Registration validates

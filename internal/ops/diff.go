@@ -115,6 +115,13 @@ func pipelineMode(cfg *config.Pipeline) string {
 	return "continuous"
 }
 
+// DiffPipelines compares two loaded configurations — the same comparison
+// DryRunDeploy performs against the running pipeline. It is exported for the
+// CLI's `config diff`, which compares authored files without a daemon.
+func DiffPipelines(before, after *config.Pipeline) DeploymentDiff {
+	return diffPipelines(before, after)
+}
+
 // diffPipelines compares the running config (before) with the submission
 // (after). Both sides went through the same loader, so DeepEqual is a sound
 // semantic comparison for structured fields.
