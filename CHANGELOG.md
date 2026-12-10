@@ -12,6 +12,13 @@ hygiene findings.
 
 ### Added
 
+- **Bounded, jittered delivery backoff**: edge `delivery` gains
+  `max_interval_ms` (cap on the computed delay; 0 keeps the engine's 30s
+  ceiling) and `jitter: full` (uniform in `[0, computed]`, so retrying
+  clients do not synchronize). A mixed sink batch takes the highest cap and
+  jitter if any inbound edge requests it; disagreeing backoff kinds fall
+  back to `exponential` (the historical rule). `explain` prints the resolved
+  cap/jitter per edge.
 - **Deploy dry runs with a semantic diff**: `ops.DryRunDeploy`,
   `POST /admin/deploy` with `"dry_run": true` and the MCP `deploy` tool's
   `dry_run` verify and apply the execution policy, then report what would

@@ -549,9 +549,11 @@ func deliverySchema() map[string]any {
 		"description":          "Per-edge retry policy.",
 		"additionalProperties": false,
 		"properties": map[string]any{
-			"retries":    intOrRef(0, "Retry attempts beyond the first try."),
-			"backoff":    enumOrRef("retry backoff", "exponential", "constant"),
-			"timeout_ms": intOrRef(1, "Per-attempt timeout in milliseconds."),
+			"retries":         intOrRef(0, "Retry attempts beyond the first try."),
+			"backoff":         enumOrRef("retry backoff", "exponential", "constant"),
+			"timeout_ms":      intOrRef(1, "Per-attempt timeout in milliseconds."),
+			"max_interval_ms": intOrRef(0, "Cap on the computed backoff delay in milliseconds; 0 = the engine's 30s cap."),
+			"jitter":          enumOrRef("retry jitter", "none", "full"),
 		},
 	}
 }

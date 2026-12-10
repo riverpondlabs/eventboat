@@ -215,10 +215,17 @@ func describeSink(node *ir.Node, b *strings.Builder) {
 		if !e.Required {
 			terminal = "exhausted → dropped (required: false; the engine drops and commits)"
 		}
-		fmt.Fprintf(b, "      %s%s: retries=%d backoff=%s timeout=%s required=%t → %s\n",
-			e.From, when, e.Retries, e.Backoff, timeoutLabel(e.TimeoutMs), e.Required, terminal)
+		extra := ""
+		if e.MaxIntervalMs > 0 {
+			extra += fmt.Sprintf(" max_interval=%dms", e.MaxIntervalMs)
+		}
+		if e.Jitter == "full" {
+			extra += " jitter=full"
+		}
+		fmt.Fprintf(b, "      %s%s: retries=%d backoff=%s timeout=%s required=%t%s → %s\n",
+			e.From, when, e.Retries, e.Backoff, timeoutLabel(e.TimeoutMs), e.Required, extra, terminal)
 	}
-	fmt.Fprintf(b, "    batch rule: a mixed batch takes the strictest retries and explicit timeout (max of each; the default timeout applies when no edge in the batch sets one)\n")
+	fmt.Fprintf(b, "    batch rule: a mixed batch takes the strictest retries and explicit timeout (max of each; the default timeout applies when no edge in the batch sets one); the largest max_interval wins, jitter applies if any edge requests it, and disagreeing backoff kinds use exponential\n")
 }
 
 // timeoutLabel renders one edge's per-write timeout; 0 means the engine's

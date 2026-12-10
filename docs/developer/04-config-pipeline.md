@@ -295,11 +295,19 @@ depends_on:
   enrich: { when: 'meta.region == "eu"' }
   audit:  null
 ```
+`delivery` carries `retries`, `backoff` (`exponential`/`constant`),
+`timeout_ms`, `max_interval_ms` and `jitter` (`none`/`full`). The cap bounds
+the computed delay (0 = the engine's 30s ceiling); full jitter then picks a
+uniform delay in `[0, computed]`, so retrying clients do not synchronize.
+A mixed sink batch takes the largest cap and jitter if any inbound edge asks
+for it; disagreeing backoff kinds fall back to `exponential`.
+
 `edge_defaults` accepts only `delivery`, `required` and `buffer` — a global
 default predicate is a footgun and a default route is meaningless, so
 `when`/`route` there are `cfg_edge_defaults_field` errors (candidate 06).
 Pipeline-level defaults (decoder/encoder `json`, delivery `retries: 3` /
-`backoff: exponential`, `required: true`, buffer `max_events: 128`, workers 1)
+`backoff: exponential` with a 30s cap when `max_interval_ms` is unset,
+`required: true`, buffer `max_events: 128`, workers 1)
 are **materialized into the typed config at load**: downstream layers read the
 typed field instead of re-applying a default (the `json` fallback used to be
 copied in ten places).
@@ -379,8 +387,9 @@ per-plugin re-derivation: the sample message is decoded with the entry
 source's declared decoder (the same codec instance the engine resolves — a
 `raw`/csv source is not fed JSON), each edge predicate is evaluated once per
 walk, every inbound edge of a sink is rendered with its own delivery policy
-plus the engine's mixed-batch rule (max retries, max explicit timeout; the
-default timeout applies only when no edge in the batch sets one), and a
+plus the engine's mixed-batch rule (max retries, max explicit timeout, max
+interval, jitter if any edge requests it; the default timeout applies only
+when no edge in the batch sets one), and a
 `required: false` edge shows its terminal drop — the engine drops and commits
 the message instead of dead-lettering it. A wasm symbolic line shows the
 resolved per-invoke mode (`fast mode (no per-invoke kill switch)` when
@@ -476,8 +485,9 @@ Every diagnostic code that exists in the code, by emitting layer. Severity
 | `cfg_buffer_type` | error | `buffer` not a mapping; `type` not `memory` |
 | `cfg_buffer_range` | error | `buffer.max_events < 1` |
 | `cfg_delivery_type` | error | `delivery` not a mapping |
-| `cfg_delivery_range` | error | `retries < 0`; `timeout_ms < 1` |
+| `cfg_delivery_range` | error | `retries < 0`; `timeout_ms < 1`; `max_interval_ms < 0` |
 | `cfg_delivery_backoff` | error | `backoff` not `exponential`/`constant` |
+| `cfg_delivery_jitter` | error | `jitter` not `none`/`full` |
 | `cfg_decoder_type` | error | source `decoder` not a codec name string |
 | `cfg_encoder_type` | error | sink `encoder` not a codec name string |
 | `cfg_order_key_type` | error | sink `order_key` not a CEL string |

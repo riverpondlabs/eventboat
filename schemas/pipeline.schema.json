@@ -241,6 +241,35 @@
             }
           ]
         },
+        "jitter": {
+          "description": "retry jitter One of: none, full.",
+          "oneOf": [
+            {
+              "enum": [
+                "none",
+                "full"
+              ],
+              "type": "string"
+            },
+            {
+              "pattern": "^\\$\\{[^}]+\\}$",
+              "type": "string"
+            }
+          ]
+        },
+        "max_interval_ms": {
+          "description": "Cap on the computed backoff delay in milliseconds; 0 = the engine's 30s cap.",
+          "oneOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "minLength": 1,
+              "type": "string"
+            }
+          ]
+        },
         "retries": {
           "description": "Retry attempts beyond the first try.",
           "oneOf": [

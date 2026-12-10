@@ -55,16 +55,18 @@ func (c celWhen) Eval(payload, meta any) (bool, error) {
 
 // Edge is one resolved DAG edge with its compiled condition.
 type Edge struct {
-	From, To   string
-	Line       int
-	When       WhenPredicate // nil = unconditional
-	WhenSource string        // original expression text (or route-compiled text)
-	RouteName  string        // set when the edge used route sugar
-	Required   bool
-	Retries    int
-	Backoff    string
-	TimeoutMs  int
-	BufferMax  int
+	From, To      string
+	Line          int
+	When          WhenPredicate // nil = unconditional
+	WhenSource    string        // original expression text (or route-compiled text)
+	RouteName     string        // set when the edge used route sugar
+	Required      bool
+	Retries       int
+	Backoff       string
+	TimeoutMs     int
+	MaxIntervalMs int
+	Jitter        string
+	BufferMax     int
 }
 
 // Node is one resolved DAG node.
@@ -249,14 +251,16 @@ func buildPipeline(cfg *config.Pipeline, reg *registry.Registry, starOpts starho
 		to := p.Nodes[name]
 		for _, ce := range to.Config.DependsOn {
 			e := Edge{
-				From:      ce.From,
-				To:        name,
-				Line:      ce.Line,
-				Required:  *edgeDefaults.Required,
-				Retries:   edgeDefaults.Delivery.Retries,
-				Backoff:   edgeDefaults.Delivery.Backoff,
-				TimeoutMs: edgeDefaults.Delivery.TimeoutMs,
-				BufferMax: edgeDefaults.Buffer.MaxEvents,
+				From:          ce.From,
+				To:            name,
+				Line:          ce.Line,
+				Required:      *edgeDefaults.Required,
+				Retries:       edgeDefaults.Delivery.Retries,
+				Backoff:       edgeDefaults.Delivery.Backoff,
+				TimeoutMs:     edgeDefaults.Delivery.TimeoutMs,
+				MaxIntervalMs: edgeDefaults.Delivery.MaxIntervalMs,
+				Jitter:        edgeDefaults.Delivery.Jitter,
+				BufferMax:     edgeDefaults.Buffer.MaxEvents,
 			}
 			whenText := ce.When
 			if ce.Route != "" {
@@ -293,6 +297,8 @@ func buildPipeline(cfg *config.Pipeline, reg *registry.Registry, starOpts starho
 				e.Retries = ce.Delivery.Retries
 				e.Backoff = ce.Delivery.Backoff
 				e.TimeoutMs = ce.Delivery.TimeoutMs
+				e.MaxIntervalMs = ce.Delivery.MaxIntervalMs
+				e.Jitter = ce.Delivery.Jitter
 			}
 			if ce.Required != nil {
 				e.Required = *ce.Required

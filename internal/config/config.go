@@ -288,6 +288,11 @@ type Delivery struct {
 	Retries   int    // attempt count beyond the first try
 	Backoff   string // "exponential" (default) | "constant"
 	TimeoutMs int    // per-attempt timeout; 0 = engine default
+	// MaxIntervalMs caps the computed backoff delay; 0 = the engine's 30s cap.
+	MaxIntervalMs int
+	// Jitter is "none" (default) or "full": full picks a uniform delay in
+	// [0, computed], so retrying clients do not synchronize.
+	Jitter string
 }
 
 // Batch configures the engine-owned sink batcher.

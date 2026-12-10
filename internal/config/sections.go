@@ -631,10 +631,10 @@ func parseEdgeAttrs(file, container string, from *string, attrs map[string]any, 
 			})
 		} else {
 			for k := range dm {
-				if k != "retries" && k != "backoff" && k != "timeout_ms" {
+				if k != "retries" && k != "backoff" && k != "timeout_ms" && k != "max_interval_ms" && k != "jitter" {
 					res.Diagnostics = append(res.Diagnostics, Diagnostic{
 						Severity: "error", Code: "cfg_unknown_field", File: file, Line: line,
-						Message: fmt.Sprintf("unknown delivery field %q", k), Hint: "allowed: retries, backoff, timeout_ms",
+						Message: fmt.Sprintf("unknown delivery field %q", k), Hint: "allowed: retries, backoff, timeout_ms, max_interval_ms, jitter",
 					})
 				}
 			}
@@ -666,6 +666,25 @@ func parseEdgeAttrs(file, container string, from *string, attrs map[string]any, 
 						Severity: "error", Code: "cfg_delivery_range", File: file, Line: line,
 						Message: "delivery.timeout_ms must be >= 1", Hint: "",
 					})
+				}
+			}
+			if v, ok := dm["max_interval_ms"]; ok {
+				d.MaxIntervalMs = asInt(v, -1)
+				if d.MaxIntervalMs < 0 {
+					res.Diagnostics = append(res.Diagnostics, Diagnostic{
+						Severity: "error", Code: "cfg_delivery_range", File: file, Line: line,
+						Message: "delivery.max_interval_ms must be >= 0 (0 = the engine's 30s cap)", Hint: "",
+					})
+				}
+			}
+			if v, ok := dm["jitter"].(string); ok && v != "" {
+				if v != "none" && v != "full" {
+					res.Diagnostics = append(res.Diagnostics, Diagnostic{
+						Severity: "error", Code: "cfg_delivery_jitter", File: file, Line: line,
+						Message: "delivery.jitter must be \"none\" or \"full\"", Hint: "full spreads retries over [0, computed delay]",
+					})
+				} else {
+					d.Jitter = v
 				}
 			}
 			e.Delivery = d
