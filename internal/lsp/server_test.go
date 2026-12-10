@@ -471,6 +471,99 @@ sinks:
 	}
 }
 
+// Nested framework blocks get structured completion from the whole-document
+// schema, not just the flat plugin projection.
+func TestCompletionNestedFrameworkBlocks(t *testing.T) {
+	h := newHarness(t)
+	h.request("initialize", map[string]any{}, nil)
+
+	batch := `apiVersion: eventboat/v1
+kind: Pipeline
+metadata: {name: c}
+sinks:
+  out:
+    batch:
+      `
+	got := labels(completionAt(t, h, batch, 6, 6))
+	for _, want := range []string{"size", "timeout_ms"} {
+		if !got[want] {
+			t.Errorf("batch: missing %q; got %v", want, got)
+		}
+	}
+
+	delivery := `apiVersion: eventboat/v1
+kind: Pipeline
+metadata: {name: c}
+sinks:
+  out:
+    depends_on:
+      ingest:
+        delivery:
+          `
+	got = labels(completionAt(t, h, delivery, 8, 10))
+	for _, want := range []string{"retries", "backoff", "timeout_ms"} {
+		if !got[want] {
+			t.Errorf("delivery: missing %q; got %v", want, got)
+		}
+	}
+
+	run := `apiVersion: eventboat/v1
+kind: Pipeline
+metadata: {name: c}
+run:
+  `
+	got = labels(completionAt(t, h, run, 4, 2))
+	for _, want := range []string{"mode", "schedule", "overlap"} {
+		if !got[want] {
+			t.Errorf("run: missing %q; got %v", want, got)
+		}
+	}
+}
+
+func TestCompletionEnumValuesFromSchema(t *testing.T) {
+	h := newHarness(t)
+	h.request("initialize", map[string]any{}, nil)
+	doc := `apiVersion: eventboat/v1
+kind: Pipeline
+metadata: {name: c}
+run:
+  mode:
+`
+	got := labels(completionAt(t, h, doc, 4, 7))
+	for _, want := range []string{"continuous", "job", "batch"} {
+		if !got[want] {
+			t.Errorf("run.mode value missing %q; got %v", want, got)
+		}
+	}
+}
+
+func TestHoverNestedSchemaField(t *testing.T) {
+	h := newHarness(t)
+	h.request("initialize", map[string]any{}, nil)
+	doc := `apiVersion: eventboat/v1
+kind: Pipeline
+metadata: {name: c}
+sinks:
+  out:
+    batch:
+      size: 10
+`
+	h.notify("textDocument/didOpen", map[string]any{
+		"textDocument": map[string]any{"uri": "file:///n.yaml", "languageId": "yaml", "version": 1, "text": doc},
+	})
+	h.awaitNotification("textDocument/publishDiagnostics")
+	var hover map[string]any
+	h.request("textDocument/hover", map[string]any{
+		"textDocument": map[string]any{"uri": "file:///n.yaml"},
+		"position":     pos(6, 6),
+	}, &hover)
+	contents, _ := hover["contents"].(map[string]any)
+	value, _ := contents["value"].(string)
+	if !contains(value, "Maximum messages per write") {
+		t.Errorf("nested schema hover = %q", value)
+	}
+}
+
 func TestHover(t *testing.T) {
 	h := newHarness(t)
 	h.request("initialize", map[string]any{}, nil)

@@ -81,6 +81,12 @@ func (s *Server) hoverValue(text string, line, character int) string {
 		}
 	}
 
+	// Nested fields (batch.size, delivery.retries, run.mode, ...) come from
+	// the whole-document schema, the same tree completion navigates.
+	if doc := s.schemaHoverValue(stack, word); doc != "" {
+		return doc
+	}
+
 	// A field inside a plugin block: find the enclosing plugin key.
 	if section != "" {
 		if plugin := enclosingPlugin(stack, section); plugin != "" {

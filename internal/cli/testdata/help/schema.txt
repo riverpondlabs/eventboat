@@ -1,0 +1,9 @@
+usage: eventboat schema [--with-plugins] [--out FILE]
+
+flags:
+  -json
+    	machine-readable output for agents and CI (the global --json, also accepted here)
+  -out string
+    	write to FILE (default: stdout; - is stdout) (default "-")
+  -with-plugins
+    	embed registered plugin schemas and validate plugin blocks

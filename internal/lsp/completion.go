@@ -209,8 +209,12 @@ func (s *Server) completionsFor(text string, line, character int) []completionIt
 		return out
 	}
 
-	// Value completions: decoder/encoder codecs, backoff, route lang.
+	// Value completions: the document schema first (enum-typed properties),
+	// then the hand-written fallbacks for codec names and older schemas.
 	if valueKey != "" {
+		if items := s.schemaEnumItems(stack, valueKey); len(items) > 0 {
+			return filter(items)
+		}
 		switch valueKey {
 		case "decoder", "encoder":
 			return filter(append(s.codecItems(), declaredCodecItems(text)...))
@@ -277,6 +281,11 @@ func (s *Server) completionsFor(text string, line, character int) []completionIt
 		}
 	}
 	if section == "" {
+		// Top-level blocks such as run:/limits:/telemetry: — the document
+		// schema owns their fields.
+		if items := s.schemaItemsAt(stack); len(items) > 0 {
+			return filter(items)
+		}
 		return nil
 	}
 	// Find the node key (indent 2 typically — the entry right after section
@@ -333,8 +342,12 @@ func (s *Server) completionsFor(text string, line, character int) []completionIt
 		}
 		return filter(out)
 	}
-	// Deeper: inside a plugin block (or from/batch/etc.) — if the enclosing
-	// key is a known plugin, offer its schema fields.
+	// Deeper: inside a plugin block or a nested framework block (batch,
+	// delivery, when, grpc, ...). The document schema is authoritative; the
+	// flat plugin projection remains the fallback.
+	if items := s.schemaItemsAt(stack); len(items) > 0 {
+		return filter(items)
+	}
 	if !isFramework(encl.key) {
 		return filter(s.pluginFieldItems(section, encl.key))
 	}

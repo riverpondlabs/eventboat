@@ -35,7 +35,7 @@ func NewApp() *commands.App {
 Run 'eventboat help <verb>' for a verb's usage and flags.`
 	app.Register(
 		&verifyVerb{}, &testVerb{}, &runVerb{}, &triggerVerb{}, &jobsVerb{},
-		&explainVerb{}, &replayVerb{}, &replVerb{}, &lspVerb{}, &pluginVerb{}, &mcpVerb{},
+		&explainVerb{}, &replayVerb{}, &replVerb{}, &lspVerb{}, &schemaVerb{}, &pluginVerb{}, &mcpVerb{},
 	)
 	return app
 }
@@ -341,6 +341,30 @@ func (v *lspVerb) Usage() string { return "eventboat lsp (stdio; no flags)" }
 
 func (v *lspVerb) Run(_ context.Context, env *commands.Environment, rest []string) error {
 	return exitErr(cmdLSP(rest, env.RootBools["json"]), v.Usage())
+}
+
+type schemaVerb struct {
+	flaggy
+	withPlugins bool
+	out         string
+}
+
+func (v *schemaVerb) Name() string { return "schema" }
+func (v *schemaVerb) Synopsis() string {
+	return "print the pipeline document JSON Schema for editors and agents (--with-plugins embeds plugin fields)"
+}
+func (v *schemaVerb) Usage() string {
+	return "eventboat schema [--with-plugins] [--out FILE]"
+}
+
+func (v *schemaVerb) SetFlags(fs *flag.FlagSet) {
+	v.setJSON(fs)
+	fs.BoolVar(&v.withPlugins, "with-plugins", false, "embed registered plugin schemas and validate plugin blocks")
+	fs.StringVar(&v.out, "out", "-", "write to FILE (default: stdout; - is stdout)")
+}
+
+func (v *schemaVerb) Run(_ context.Context, env *commands.Environment, rest []string) error {
+	return exitErr(cmdSchema(rebuildArgs(v.fs, rest), jsonOut(env, v.json)), v.Usage())
 }
 
 // pluginVerb's subcommands (catalog, schema) carry their own flags; the
