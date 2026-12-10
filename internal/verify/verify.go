@@ -107,10 +107,15 @@ func OverlayFile(base string, overlayFiles []string, reg *registry.Registry, opt
 // production build entry; Options.ForExplain selects the retaining instance
 // lifecycle.
 func Build(cfg *config.Pipeline, reg *registry.Registry, opts Options) (*ir.Pipeline, config.Diagnostics) {
+	var pip *ir.Pipeline
+	var diags config.Diagnostics
 	if opts.ForExplain {
-		return ir.BuildForExplain(cfg, reg, opts.Star, opts.Parameters)
+		pip, diags = ir.BuildForExplain(cfg, reg, opts.Star, opts.Parameters)
+	} else {
+		pip, diags = ir.Build(cfg, reg, opts.Star, opts.Parameters)
 	}
-	return ir.Build(cfg, reg, opts.Star, opts.Parameters)
+	cfg.FillDiagnosticPaths(diags)
+	return pip, diags
 }
 
 // File verifies one pipeline file; relative paths resolve against the file's
@@ -134,6 +139,9 @@ func finish(lr *config.Result, reg *registry.Registry, opts Options) *Result {
 		pip, buildDiags := Build(lr.Pipeline, reg, opts)
 		res.Pipeline = pip
 		res.Diagnostics = append(res.Diagnostics, buildDiags...)
+	}
+	if lr.Pipeline != nil {
+		lr.Pipeline.FillDiagnosticPaths(res.Diagnostics)
 	}
 	res.OK = res.Diagnostics.StrictOK(opts.Strict)
 	return res

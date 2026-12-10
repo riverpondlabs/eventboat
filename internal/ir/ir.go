@@ -13,7 +13,6 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/robfig/cron/v3"
 	"go.starlark.net/starlark"
 
 	"github.com/riverpondlabs/eventboat/internal/config"
@@ -21,6 +20,7 @@ import (
 	"github.com/riverpondlabs/eventboat/internal/lang/cesqlhost"
 	"github.com/riverpondlabs/eventboat/internal/lang/starhost"
 	"github.com/riverpondlabs/eventboat/internal/registry"
+	"github.com/riverpondlabs/eventboat/internal/schedule"
 )
 
 func hasCap(caps []string, want string) bool {
@@ -593,9 +593,9 @@ func checkJobSemantics(p *Pipeline, reg *registry.Registry, parameters map[strin
 
 	// Cron syntax.
 	if job && cfg.Run.Schedule != "" {
-		if _, err := cron.ParseStandard(cfg.Run.Schedule); err != nil {
+		if _, err := schedule.Parse(cfg.Run.Schedule, cfg.Run.Timezone); err != nil {
 			add(config.Diagnostic{Severity: "error", Code: "job_bad_schedule", File: file,
-				Line: 0, Message: fmt.Sprintf("run.schedule %q is not a valid 5-field cron expression: %v", cfg.Run.Schedule, err)})
+				Line: 0, Message: fmt.Sprintf("run.schedule %q with timezone %q is not valid: %v", cfg.Run.Schedule, cfg.Run.Timezone, err)})
 		}
 	}
 

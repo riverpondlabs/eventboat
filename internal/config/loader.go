@@ -9,6 +9,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"time"
 
 	"gopkg.in/yaml.v3"
 
@@ -87,7 +88,11 @@ func LoadBytesIn(file, baseDir string, data []byte) *Result {
 			Message: err.Error(), Hint: "fix the YAML syntax",
 		}}}
 	}
-	return loadRoot(file, baseDir, unwrapDocument(&doc), nil)
+	res := loadRoot(file, baseDir, unwrapDocument(&doc), nil)
+	if res.Pipeline != nil {
+		res.Pipeline.FillDiagnosticPaths(res.Diagnostics)
+	}
+	return res
 }
 
 // LoadMerged loads an already-merged overlay document. file is the base
@@ -108,6 +113,9 @@ func LoadMerged(doc *overlay.Document, file, baseDir string) *Result {
 			Severity: "warning", Code: w.Code, File: w.File, Line: w.Line,
 			Message: w.Message, Hint: "rename in the base if the overlay should not own the pipeline identity",
 		})
+	}
+	if res.Pipeline != nil {
+		res.Pipeline.FillDiagnosticPaths(res.Diagnostics)
 	}
 	return res
 }
@@ -177,6 +185,7 @@ func loadRoot(file, baseDir string, root *yaml.Node, origins map[*yaml.Node]over
 	// Pass 4: structural validation with whitelists.
 	p := &Pipeline{
 		raw:           cloneValue(raw).(map[string]any),
+		pathAt:        lines.paths,
 		File:          file,
 		BaseDir:       baseDir,
 		Constants:     constants,
@@ -541,6 +550,28 @@ func parseRun(file string, raw map[string]any, p *Pipeline, lines *lineIndex, re
 		res.Diagnostics = append(res.Diagnostics, Diagnostic{
 			Severity: "error", Code: "cfg_run_schedule", File: lines.file("run", "schedule"), Line: lines.line("run", "schedule"),
 			Message: "run.schedule is only meaningful with run.mode: job", Hint: "set run.mode: job or drop the schedule",
+		})
+	}
+	if v, ok := rm["timezone"]; ok {
+		tz, ok := v.(string)
+		if !ok || strings.TrimSpace(tz) == "" {
+			res.Diagnostics = append(res.Diagnostics, Diagnostic{
+				Severity: "error", Code: "cfg_run_timezone", File: lines.file("run", "timezone"), Line: lines.line("run", "timezone"),
+				Message: "run.timezone must be a non-empty IANA timezone name (e.g. Europe/Berlin)", Hint: "",
+			})
+		} else if _, err := time.LoadLocation(tz); err != nil {
+			res.Diagnostics = append(res.Diagnostics, Diagnostic{
+				Severity: "error", Code: "cfg_run_timezone", File: lines.file("run", "timezone"), Line: lines.line("run", "timezone"),
+				Message: fmt.Sprintf("run.timezone %q is not a known IANA timezone: %v", tz, err), Hint: "use a name such as UTC, Europe/Berlin or America/New_York",
+			})
+		} else {
+			r.Timezone = tz
+		}
+	}
+	if r.Timezone != "" && (strings.HasPrefix(strings.TrimSpace(r.Schedule), "CRON_TZ=") || strings.HasPrefix(strings.TrimSpace(r.Schedule), "TZ=")) {
+		res.Diagnostics = append(res.Diagnostics, Diagnostic{
+			Severity: "error", Code: "cfg_run_timezone", File: lines.file("run", "timezone"), Line: lines.line("run", "timezone"),
+			Message: "run.schedule already has a CRON_TZ=/TZ= prefix; do not also set run.timezone", Hint: "keep one: the prefix for a one-off migration, run.timezone for new pipelines",
 		})
 	}
 	if v, ok := rm["overlap"]; ok {
@@ -1217,14 +1248,16 @@ func mappingPairs(n *yaml.Node) []kvPair {
 
 // lineIndex maps dotted paths to the key node's source file and line. A
 // merged document records an origin for every node; a plain load falls back
-// to the file being loaded.
+// to the file being loaded. paths is the reverse map used to annotate
+// diagnostics with a JSON Pointer.
 type lineIndex struct {
 	m        map[string]overlay.Origin
+	paths    map[string]string
 	fallback string
 }
 
 func collectLines(root *yaml.Node, origins map[*yaml.Node]overlay.Origin, fallback string) *lineIndex {
-	li := &lineIndex{m: map[string]overlay.Origin{}, fallback: fallback}
+	li := &lineIndex{m: map[string]overlay.Origin{}, paths: map[string]string{}, fallback: fallback}
 	var walk func(prefix []string, n *yaml.Node)
 	walk = func(prefix []string, n *yaml.Node) {
 		switch n.Kind {
@@ -1237,17 +1270,38 @@ func collectLines(root *yaml.Node, origins map[*yaml.Node]overlay.Origin, fallba
 					origin = overlay.Origin{File: fallback, Line: key.Line}
 				}
 				li.m[strings.Join(path, ".")] = origin
+				li.paths[sourceKey(origin.File, origin.Line)] = jsonPointer(path)
 				walk(path, val)
 			}
 		case yaml.SequenceNode:
 			for i, el := range n.Content {
 				path := append(append([]string{}, prefix...), strconv.Itoa(i))
+				if origin, ok := origins[el]; ok {
+					li.paths[sourceKey(origin.File, origin.Line)] = jsonPointer(path)
+				}
 				walk(path, el)
 			}
 		}
 	}
 	walk(nil, root)
 	return li
+}
+
+func sourceKey(file string, line int) string {
+	return file + "\x00" + strconv.Itoa(line)
+}
+
+// jsonPointer renders path segments as RFC 6901 JSON Pointer, escaping the
+// two reserved characters so a node name containing a dot or slash survives.
+func jsonPointer(path []string) string {
+	var b strings.Builder
+	for _, seg := range path {
+		b.WriteByte('/')
+		seg = strings.ReplaceAll(seg, "~", "~0")
+		seg = strings.ReplaceAll(seg, "/", "~1")
+		b.WriteString(seg)
+	}
+	return b.String()
 }
 
 func (li *lineIndex) origin(path ...string) overlay.Origin {

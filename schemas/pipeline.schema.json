@@ -1099,6 +1099,11 @@
               "type": "string"
             }
           ]
+        },
+        "timezone": {
+          "description": "IANA timezone for schedule (e.g. Europe/Berlin); unset keeps local/CRON_TZ behavior.",
+          "minLength": 1,
+          "type": "string"
         }
       },
       "type": "object"

@@ -22,7 +22,7 @@ var TopLevelKeys = []string{
 }
 
 // RunFields is the `run:` block's field allow-list (§5.8).
-var RunFields = []string{"mode", "schedule", "overlap", "catchup_window", "skip_if_successful", "retention"}
+var RunFields = []string{"mode", "schedule", "timezone", "overlap", "catchup_window", "skip_if_successful", "retention"}
 
 // MetadataFields is the `metadata:` field allow-list. name is the only
 // consumed field: it becomes the deployed file name and the store key.

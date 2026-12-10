@@ -9,9 +9,12 @@ A pipeline is one YAML file loaded by `internal/config` and compiled by
 `internal/ir`. Loading is deliberately strict: unknown keys, unknown plugins
 and un-compilable expressions are errors, not warnings — the config is a
 contract with agents as much as with humans. Every finding surfaces as a
-`config.Diagnostic` with a stable `code`, severity, file/line, message and
-hint (`internal/config/config.go`); `--json` output, the LSP, the MCP verify
-tool and the admin UI all render the same structs.
+`config.Diagnostic` with a stable `code`, severity, file/line, a JSON Pointer
+`path` when the finding is anchored to a YAML key, message and hint
+(`internal/config/config.go`); `--json` output, the LSP, the MCP verify tool
+and the admin UI all render the same structs. The pointer is filled once in
+verify from the loader's key index, so agents can address
+`/sinks/victorialogs/batch/size` instead of re-parsing the file.
 
 ## The load pipeline
 
@@ -55,6 +58,13 @@ COM1-9, LPT1-9) — the name becomes the deployed file name and the store key.
 first source in that order, explain picks its default entry node from it and
 the diagnostics iterate it, so a shuffled document still behaves like the one
 a human reads.
+
+`run.timezone` names an IANA zone for `run.schedule` (for example
+`Europe/Berlin`). Unset keeps the historical parser behavior: `time.Local`,
+and the cron `CRON_TZ=`/`TZ=` prefix still works. Setting both the field and
+a prefix is `cfg_run_timezone`; an unknown zone is the same code. Verify and
+the jobs scheduler share `internal/schedule.Parse`, so validation and firing
+can never disagree about the zone.
 
 ## Base + overlays
 
@@ -338,6 +348,7 @@ Every diagnostic code that exists in the code, by emitting layer. Severity
 | `cfg_run_type` | error | `run` not a mapping |
 | `cfg_run_mode` | error | `run.mode` not `continuous`/`job`/`batch` |
 | `cfg_run_schedule` | error | empty schedule, or schedule without `mode: job` |
+| `cfg_run_timezone` | error | `run.timezone` is not a known IANA zone, is empty, or conflicts with a `CRON_TZ=`/`TZ=` schedule prefix |
 | `cfg_run_overlap` | error | `run.overlap` not `skip|all|latest` |
 | `cfg_run_catchup` | error | `catchup_window` not a valid duration |
 | `cfg_run_skip` | error | `skip_if_successful` not a boolean |
@@ -456,7 +467,8 @@ classification (see [Plugins](03-plugins.md)).
 ## Where diagnostics are consumed
 
 - `verify` / `run` / `test` CLI verbs print `severity[code] file:line:
-  message` plus hints; `--json` emits the structs.
+  message` plus hints; `--json` emits the structs, including `path` when the
+  diagnostic is anchored to a YAML key.
 - The LSP converts the same diagnostics into editor squiggles
   (`internal/lsp/diagnostics.go`).
 - The MCP `verify` tool returns them with an `ok` verdict so agents iterate;

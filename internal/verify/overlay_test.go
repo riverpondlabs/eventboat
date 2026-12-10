@@ -70,6 +70,9 @@ func TestOverlayFileDiagnosticPointsAtOverlay(t *testing.T) {
 		if d.Line != 4 {
 			t.Fatalf("plugin_schema line = %d, want the debug key on line 4", d.Line)
 		}
+		if d.Path != "/sinks/bad/debug/nope" {
+			t.Fatalf("plugin_schema path = %q, want /sinks/bad/debug/nope", d.Path)
+		}
 	}
 	if !found {
 		t.Fatalf("want plugin_schema for the overlay sink, got %+v", res.Diagnostics)

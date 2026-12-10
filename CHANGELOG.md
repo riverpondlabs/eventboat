@@ -12,6 +12,16 @@ hygiene findings.
 
 ### Added
 
+- **Diagnostic JSON Pointer paths and `run.timezone`**: every diagnostic that
+  is anchored to a YAML key now carries `path` (RFC 6901, e.g.
+  `/sinks/out/batch/size`) in `--json` and the shared struct, filled from the
+  loader's key index in one place rather than by each constructor. Overlay
+  diagnostics point at the overlay's path too. Job pipelines may set
+  `run.timezone` to an IANA zone for `run.schedule`; verify and the jobs
+  scheduler share `internal/schedule.Parse`, an unknown zone is
+  `cfg_run_timezone`, and setting both the field and a `CRON_TZ=`/`TZ=` prefix
+  is rejected. Leaving it unset preserves the historical local/prefix
+  behavior.
 - **Effective config view and `eventboat init` recipes**: `eventboat config
   show` prints the merged, substituted document; `--effective` adds the
   framework defaults the loader materialized (source decoder, sink encoder,

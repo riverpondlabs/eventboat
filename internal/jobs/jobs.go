@@ -15,7 +15,6 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/robfig/cron/v3"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/trace"
 
@@ -23,6 +22,7 @@ import (
 	"github.com/riverpondlabs/eventboat/internal/engine"
 	"github.com/riverpondlabs/eventboat/internal/obs"
 	"github.com/riverpondlabs/eventboat/internal/registry"
+	"github.com/riverpondlabs/eventboat/internal/schedule"
 	"github.com/riverpondlabs/eventboat/internal/store"
 	"github.com/riverpondlabs/eventboat/internal/verify"
 )
@@ -89,7 +89,7 @@ type Manager struct {
 
 	// scheduleParser parses run.schedule; defaults to cron.ParseStandard. A
 	// test seam so the bounded-catchup acceptance can count schedule probes.
-	scheduleParser func(string) (cron.Schedule, error)
+	scheduleParser func(string) (schedule.Schedule, error)
 
 	// admission is the pipeline-aggregated spool admission pool shared by
 	// every concurrent run's engine (M2 review R17: max_in_flight aggregates
@@ -206,7 +206,7 @@ func (m *Manager) ActiveRuns() []string {
 // time (skip_if_successful and catchup idempotence key on it).
 func (m *Manager) scheduleLoop(ctx context.Context) {
 	defer m.wg.Done()
-	sched, err := cron.ParseStandard(m.cfg.Run.Schedule)
+	sched, err := schedule.Parse(m.cfg.Run.Schedule, m.cfg.Run.Timezone)
 	if err != nil {
 		return // verified earlier; unreachable in practice
 	}
@@ -229,12 +229,12 @@ func (m *Manager) scheduleLoop(ctx context.Context) {
 }
 
 // parseSchedule resolves the pipeline's cron schedule with the injectable
-// parser (default: cron.ParseStandard).
-func (m *Manager) parseSchedule() (cron.Schedule, error) {
+// parser (default: schedule.Parse with run.timezone).
+func (m *Manager) parseSchedule() (schedule.Schedule, error) {
 	if m.scheduleParser != nil {
 		return m.scheduleParser(m.cfg.Run.Schedule)
 	}
-	return cron.ParseStandard(m.cfg.Run.Schedule)
+	return schedule.Parse(m.cfg.Run.Schedule, m.cfg.Run.Timezone)
 }
 
 // maybeCatchup runs at most ONE missed tick — the most recent one inside
@@ -294,7 +294,7 @@ func (m *Manager) maybeCatchup(ctx context.Context) {
 // specs are minute-granular, but `@every 1s` descriptors are second-granular),
 // then reads the tick off the low edge. Bounded by ~log2(outage) probes,
 // never by the number of ticks.
-func lastTickBefore(sched cron.Schedule, after, now time.Time) time.Time {
+func lastTickBefore(sched schedule.Schedule, after, now time.Time) time.Time {
 	lo, hi := after, now
 	for hi.Sub(lo) > time.Second {
 		mid := lo.Add(hi.Sub(lo) / 2)

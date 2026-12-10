@@ -29,6 +29,7 @@ type Diagnostic struct {
 	Code     string `json:"code"`
 	File     string `json:"file"`
 	Line     int    `json:"line"`
+	Path     string `json:"path,omitempty"` // JSON Pointer to the offending key, when known
 	Message  string `json:"message"`
 	Hint     string `json:"hint"`
 }
@@ -65,6 +66,10 @@ type Pipeline struct {
 	// Document/EffectiveDocument. It is unexported because every accessor
 	// clones; structural parsing only reads it.
 	raw map[string]any
+	// pathAt maps a source position (file, line) to a JSON Pointer, filled by
+	// the loader from the YAML key index. It lets verify annotate its
+	// diagnostics without every constructor carrying a path.
+	pathAt map[string]string
 
 	File string
 	// BaseDir is the directory relative paths resolve against: the pipeline
@@ -125,6 +130,7 @@ type Limits struct {
 type RunSpec struct {
 	Mode             string        // "continuous" (default) | "job" | "batch"
 	Schedule         string        // 5-field cron; empty = manual/trigger only
+	Timezone         string        // IANA timezone for Schedule; "" = existing local/CRON_TZ behavior
 	Overlap          string        // skip (default) | all | latest
 	CatchupWindow    time.Duration // missed-tick compensation window; 0 = no catchup
 	SkipIfSuccessful bool
