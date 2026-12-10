@@ -285,9 +285,22 @@ the defaults), and `sample_ratio` must be in `[0, 1]` (`0` = tracing off).
 | `admin.enable` | `true` | serve the admin surface (config-dir daemon mode) |
 | `admin.token` | "" | bearer token (mandatory for non-loopback binds) |
 | `mcp.enable` | `true` | register `/mcp` next to the admin surface; `false` means the daemon does not serve MCP at all (the explicit `eventboat mcp --http` command always does) |
+| `plugins.allow_exec` | `true` | allow `grpc:` nodes to launch their `command` argv at deploy time; `false` rejects them before anything is written |
+| `plugins.allowed_commands` | `[]` | `path.Match` globs against `grpc.command[0]`; empty = any command while execution is allowed |
 | `telemetry.otlp_endpoint` | "" | OTLP/HTTP push endpoint (empty = off) |
 | `telemetry.sample_ratio` | `0.1` | trace sampler ratio |
 | `telemetry.prometheus` | `true` | serve Prometheus exposition at `/metrics` |
+
+**Pipeline config is code-shaped and trusted by default.** A `grpc:` node
+launches an arbitrary process; the Admin/MCP bearer token authenticates the
+caller, but it does not constrain what that caller can deploy. When configs
+come from agents, tenants, or a shared control plane, set
+`plugins.allow_exec: false` (and, if process plugins are needed, narrow
+`plugins.allowed_commands` to the absolute paths or PATH names you ship).
+The check runs in `ops.Deploy`/`ops.Rollback` after verify and before the
+deployed file is written; `eventboat run --config` runs locally and is not
+governed by this runtime boundary. Starlark (`script:`) and wasm transforms
+are sandboxed and are not affected.
 
 ## Verify and IR resolution
 

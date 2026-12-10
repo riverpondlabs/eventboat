@@ -1,6 +1,7 @@
 // Package runtimecfg is the deployment-level configuration (open question
-// #10, M2 review R13): storage location, admin listener, MCP toggle,
-// telemetry endpoints and the store's group-commit write batch. Pipeline
+// #10, M2 review R13): storage location, admin listener, MCP toggle, plugin
+// execution boundary, telemetry endpoints and the store's group-commit write
+// batch. Pipeline
 // resources stay in their own files; this is the "runtime vs resource" split
 // of redesign-v3.md §5.10.
 //
@@ -16,6 +17,7 @@ import (
 	"bytes"
 	"fmt"
 	"os"
+	pathpkg "path"
 	"strings"
 
 	"gopkg.in/yaml.v3"
@@ -29,7 +31,21 @@ type Config struct {
 	Storage    Storage   `yaml:"storage"`
 	Admin      Admin     `yaml:"admin"`
 	MCP        MCP       `yaml:"mcp"`
+	Plugins    Plugins   `yaml:"plugins"`
 	Telemetry  Telemetry `yaml:"telemetry"`
+}
+
+// Plugins is the runtime execution boundary for pipeline configuration.
+// Pipeline YAML is code-shaped: a grpc: node launches an arbitrary argv. The
+// Admin/MCP token authenticates the caller, but an operator who lets agents
+// or tenants submit configs needs a second gate. allow_exec=false rejects
+// every grpc: node at deploy time; a non-empty allowed_commands list further
+// restricts command[0] with path.Match globs (empty = any command while
+// allow_exec is true). The CLI's local `run --config` path does not go
+// through ops and is therefore not governed by this policy.
+type Plugins struct {
+	AllowExec       bool     `yaml:"allow_exec"`
+	AllowedCommands []string `yaml:"allowed_commands"`
 }
 
 type Storage struct {
@@ -100,6 +116,7 @@ func Default() Config {
 		},
 		Admin:     Admin{Listen: "127.0.0.1:7788", Enable: true},
 		MCP:       MCP{Enable: true},
+		Plugins:   Plugins{AllowExec: true},
 		Telemetry: Telemetry{SampleRatio: 0.1, Prometheus: true},
 	}
 }
@@ -167,6 +184,21 @@ func Load(path string) (Config, error) {
 	}
 	cfg.Admin.Token = strings.TrimSpace(cfg.Admin.Token)
 	cfg.Telemetry.OTLPEndpoint = strings.TrimSpace(cfg.Telemetry.OTLPEndpoint)
+	if len(cfg.Plugins.AllowedCommands) > 0 {
+		if !cfg.Plugins.AllowExec {
+			return defaults, fmt.Errorf("runtime config %s: plugins.allowed_commands requires plugins.allow_exec: true (the list only narrows an enabled boundary)", file)
+		}
+		for i, command := range cfg.Plugins.AllowedCommands {
+			command = strings.TrimSpace(command)
+			if command == "" {
+				return defaults, fmt.Errorf("runtime config %s: plugins.allowed_commands[%d] is empty", file, i)
+			}
+			if _, err := pathpkg.Match(command, "x"); err != nil {
+				return defaults, fmt.Errorf("runtime config %s: plugins.allowed_commands[%d] = %q is not a valid glob: %w", file, i, command, err)
+			}
+			cfg.Plugins.AllowedCommands[i] = command
+		}
+	}
 	if cfg.Telemetry.SampleRatio < 0 || cfg.Telemetry.SampleRatio > 1 {
 		return defaults, fmt.Errorf("runtime config %s: telemetry.sample_ratio must be a number in [0, 1], got %v", file, cfg.Telemetry.SampleRatio)
 	}
@@ -188,6 +220,7 @@ var scalarRules = []struct{ path, kind string }{
 	{"admin.enable", "bool"},
 	{"admin.token", "string"},
 	{"mcp.enable", "bool"},
+	{"plugins.allow_exec", "bool"},
 	{"telemetry.otlp_endpoint", "string"},
 	{"telemetry.sample_ratio", "number"},
 	{"telemetry.prometheus", "bool"},
@@ -201,6 +234,17 @@ func checkScalarTypes(file string, doc map[string]any) error {
 		}
 		if !matchesKind(v, rule.kind) {
 			return fmt.Errorf("runtime config %s: %s must be a %s, got %v (%T)", file, rule.path, rule.kind, v, v)
+		}
+	}
+	if v, ok := lookupPath(doc, "plugins.allowed_commands"); ok {
+		list, ok := v.([]any)
+		if !ok {
+			return fmt.Errorf("runtime config %s: plugins.allowed_commands must be a list of strings, got %v (%T)", file, v, v)
+		}
+		for i, item := range list {
+			if _, ok := item.(string); !ok {
+				return fmt.Errorf("runtime config %s: plugins.allowed_commands[%d] must be a string, got %v (%T)", file, i, item, item)
+			}
 		}
 	}
 	return nil

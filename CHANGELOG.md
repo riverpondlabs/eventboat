@@ -12,6 +12,14 @@ hygiene findings.
 
 ### Added
 
+- **Runtime execution boundary for process plugins**: `plugins.allow_exec`
+  (default `true`, preserving existing behavior) and
+  `plugins.allowed_commands` (path.Match globs against `grpc.command[0]`) in
+  the `kind: Runtime` document. Admin/MCP deployments check the policy after
+  verify and before writing the deployed file, so an agent-facing or
+  multi-tenant daemon can reject `grpc:` process plugins while sandboxed
+  Starlark/wasm transforms continue to work. The local `run --config` path
+  stays trusted and is not governed by the runtime boundary.
 - **Deployment identity and explicit removal**: every `PipelineStatus` (and
   the deploy response/event) now carries `config_hash` (SHA-256 of the
   submitted YAML bytes, before substitution), `generation` (successful

@@ -46,7 +46,11 @@ ready manifest. The essentials:
   needs `Authorization: Bearer <token>`, except the token-exempt `/live`
   and `/ready` probes. Non-loopback listens (the usual in-cluster shape)
   **refuse to start without a token**; keep the token out of the ConfigMap
-  (an env var from a Secret fits the resolution order).
+  (an env var from a Secret fits the resolution order). Pipeline YAML is
+  code-shaped (a `grpc:` node launches a process), so set
+  `plugins.allow_exec: false` in the Runtime config when agents or other
+  tenants can reach the write surface; add `plugins.allowed_commands` only
+  if process plugins are actually needed.
 
 ## Why no Operator (recorded trim, M4 review R14)
 

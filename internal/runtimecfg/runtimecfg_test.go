@@ -69,6 +69,65 @@ storage:
 // storage.write_batch (design §2.6.2) decodes strictly: values are validated,
 // absent keys keep the 256/2 defaults, and 0 is a legal write-through value,
 // not "unset".
+// plugins.* is the deploy-time execution boundary. Defaults preserve the
+// historical "trusted pipeline config" behavior; an operator can disable
+// grpc: process plugins, and an allowlist only narrows an enabled boundary.
+func TestPluginsExecPolicy(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "eventboat.yaml")
+	write := func(yaml string) (Plugins, error) {
+		t.Helper()
+		if err := os.WriteFile(file, []byte(yaml), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		cfg, err := Load(file)
+		return cfg.Plugins, err
+	}
+
+	if cfg, err := Load(""); err != nil {
+		t.Fatal(err)
+	} else if !cfg.Plugins.AllowExec {
+		t.Error("default allow_exec = false, want the historical allow")
+	}
+	plugins, err := write("apiVersion: eventboat/v1\nkind: Runtime\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !plugins.AllowExec || len(plugins.AllowedCommands) != 0 {
+		t.Fatalf("absent plugins block = %+v, want allow with no list", plugins)
+	}
+
+	plugins, err = write("kind: Runtime\nplugins:\n  allow_exec: false\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if plugins.AllowExec {
+		t.Fatal("allow_exec: false decoded as true")
+	}
+
+	plugins, err = write("kind: Runtime\nplugins:\n  allowed_commands: ['./plugins/*', '/opt/bin/ticker']\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(plugins.AllowedCommands) != 2 || plugins.AllowedCommands[0] != "./plugins/*" {
+		t.Fatalf("allowed_commands = %+v", plugins.AllowedCommands)
+	}
+
+	for name, yaml := range map[string]string{
+		"list without allow": "kind: Runtime\nplugins:\n  allow_exec: false\n  allowed_commands: ['./plugins/*']\n",
+		"bad glob":           "kind: Runtime\nplugins:\n  allowed_commands: ['[']\n",
+		"empty command":      "kind: Runtime\nplugins:\n  allowed_commands: ['']\n",
+		"non-string item":    "kind: Runtime\nplugins:\n  allowed_commands: [1]\n",
+		"non-list":           "kind: Runtime\nplugins:\n  allowed_commands: './plugins/*'\n",
+		"non-bool allow":     "kind: Runtime\nplugins:\n  allow_exec: 'yes'\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			if _, err := write(yaml); err == nil {
+				t.Fatalf("accepted invalid plugins config:\n%s", yaml)
+			}
+		})
+	}
+}
+
 func TestWriteBatchConfig(t *testing.T) {
 	file := filepath.Join(t.TempDir(), "eventboat.yaml")
 	write := func(yaml string) (Storage, error) {

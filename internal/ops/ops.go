@@ -10,8 +10,10 @@ import (
 	"encoding/hex"
 	"fmt"
 	"os"
+	"path"
 	"path/filepath"
 	"sort"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -48,6 +50,18 @@ type Options struct {
 	Clock func() time.Time
 	// Obs receives telemetry (nil disables).
 	Obs *obs.Obs
+	// ExecPolicy gates grpc: process plugins at deploy time. nil means
+	// unrestricted (the historical behavior for direct library/CLI use);
+	// daemon surfaces pass the Runtime config's plugins: block.
+	ExecPolicy *ExecPolicy
+}
+
+// ExecPolicy is the deploy-time execution boundary for out-of-process
+// plugins. It is deliberately narrow: only grpc.command launches a process;
+// Starlark and wasm are sandboxed, and hooks are inline builtin sinks.
+type ExecPolicy struct {
+	Allow    bool
+	Commands []string // path.Match globs against command[0]; empty = any
 }
 
 // Service manages the running pipelines of one Eventboat process.
@@ -329,6 +343,9 @@ func (s *Service) Deploy(ctx context.Context, configContent string) (map[string]
 // pipeline's lifecycle mutex (the config's name is already validated).
 func (s *Service) deployLocked(ctx context.Context, res *verify.Result, configContent, deployDir string) (map[string]any, error) {
 	cfg := res.Config
+	if err := s.checkExecPolicy(cfg); err != nil {
+		return nil, err
+	}
 	file := filepath.Join(deployDir, cfg.Name+".yaml")
 
 	// Persist the deployed config (jobs reload it per run; restarts re-read
@@ -431,6 +448,57 @@ func (s *Service) Rollback(ctx context.Context, pipeline string) (map[string]any
 func configHash(content string) string {
 	sum := sha256.Sum256([]byte(content))
 	return "sha256:" + hex.EncodeToString(sum[:])
+}
+
+// checkExecPolicy rejects grpc: process plugins the runtime's execution
+// boundary does not allow. It runs after verify (the manifest and schema are
+// already known) and before any file is written, so a denied deploy leaves
+// the running instance and its rollback target untouched.
+func (s *Service) checkExecPolicy(cfg *config.Pipeline) error {
+	policy := s.opts.ExecPolicy
+	if policy == nil {
+		return nil
+	}
+	var denied []string
+	for _, name := range cfg.Order {
+		var node *config.Node
+		switch {
+		case cfg.Sources[name] != nil:
+			node = cfg.Sources[name]
+		case cfg.Transforms[name] != nil:
+			node = cfg.Transforms[name]
+		default:
+			node = cfg.Sinks[name]
+		}
+		if node == nil || node.Grpc == nil || len(node.Grpc.Command) == 0 {
+			continue
+		}
+		command := node.Grpc.Command[0]
+		if !policy.Allow {
+			denied = append(denied, fmt.Sprintf("%s/%s (%s)", node.Section, name, command))
+			continue
+		}
+		if len(policy.Commands) == 0 {
+			continue
+		}
+		allowed := false
+		for _, pattern := range policy.Commands {
+			if matched, _ := path.Match(pattern, command); matched {
+				allowed = true
+				break
+			}
+		}
+		if !allowed {
+			denied = append(denied, fmt.Sprintf("%s/%s (%s)", node.Section, name, command))
+		}
+	}
+	if len(denied) == 0 {
+		return nil
+	}
+	if !policy.Allow {
+		return fmt.Errorf("deploy rejected: plugin execution is disabled (plugins.allow_exec: false); refusing %s", strings.Join(denied, ", "))
+	}
+	return fmt.Errorf("deploy rejected: command not allowed by plugins.allowed_commands: %s", strings.Join(denied, ", "))
 }
 
 // lifecycle returns the per-pipeline lifecycle mutex, creating it on first

@@ -144,6 +144,10 @@ func newOpsService(reg *registry.Registry, rt runtimecfg.Config, owner *store.Ow
 		Reg:            reg,
 		SpoolRetention: rt.Storage.SpoolRetention,
 		Stores:         owner,
+		ExecPolicy: &ops.ExecPolicy{
+			Allow:    rt.Plugins.AllowExec,
+			Commands: rt.Plugins.AllowedCommands,
+		},
 	})
 	if observer != nil {
 		return svc, observer.Handler(), observer.Shutdown

@@ -117,7 +117,10 @@ the UI's EventSource and first navigation — it then appears in browser
 history/proxy logs; use the header from curl/agents). A non-loopback
 `admin.listen` **refuses to start without a token** — the write surface can
 deploy pipeline YAML whose grpc plugin `command:` executes on the host
-(`internal/admin/security.go`). Loopback binds additionally enforce a Host
+(`internal/admin/security.go`). Set `plugins.allow_exec: false` (optionally
+with `plugins.allowed_commands`) in the Runtime config when the caller is not
+fully trusted; `ops.Deploy` and `ops.Rollback` then reject process plugins
+before writing anything. Loopback binds additionally enforce a Host
 allowlist (DNS-rebinding defense); wildcard binds skip it and rely on the
 mandatory token. JSON request bodies are capped at 8 MiB
 (`maxBodyBytes`, `internal/admin/admin.go`).
