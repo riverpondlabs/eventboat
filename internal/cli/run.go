@@ -24,6 +24,7 @@ func cmdRun(args []string, jsonOut bool) int {
 	fs := flag.NewFlagSet("run", flag.ContinueOnError)
 	configPath := fs.String("config", "", "pipeline configuration file")
 	configDir := fs.String("config-dir", "", "directory of pipeline YAML files (multi-pipeline daemon with admin surface)")
+	_ = fs.Bool("recursive", false, "with --config-dir, also scan subdirectories")
 	var overlays stringList
 	fs.Var(&overlays, "overlay", "base+overlay merge: apply an overlay file after --config (repeatable, in order; not with --config-dir)")
 	runtimeFile := fs.String("runtime", "", "Runtime configuration file (telemetry endpoints; default: ./eventboat.yaml)")

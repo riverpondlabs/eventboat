@@ -1,4 +1,4 @@
-usage: eventboat mcp (--stdio | --http) [--config-dir <dir>] [--data-dir DIR]
+usage: eventboat mcp (--stdio | --http) [--config-dir <dir>] [--recursive] [--data-dir DIR]
 
 flags:
   -admin-token string
@@ -13,6 +13,8 @@ flags:
     	serve MCP over HTTP (Streamable HTTP) together with the admin surface
   -json
     	machine-readable output for agents and CI (the global --json, also accepted here)
+  -recursive
+    	with --config-dir, also scan subdirectories
   -runtime string
     	Runtime configuration file (default: ./eventboat.yaml)
   -stdio

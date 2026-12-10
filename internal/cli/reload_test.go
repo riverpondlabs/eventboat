@@ -48,7 +48,7 @@ func TestReloadDirPrune(t *testing.T) {
 	t.Cleanup(svc.Stop)
 	ctx := context.Background()
 
-	if n, removed, err := reloadDir(ctx, svc, dir, dataDir, false); err != nil || n != 2 || removed != 0 {
+	if n, removed, err := reloadDir(ctx, svc, dir, dataDir, false, false); err != nil || n != 2 || removed != 0 {
 		t.Fatalf("initial reload = %d deployed, %d removed, %v; want 2, 0, nil", n, removed, err)
 	}
 	if err := os.Remove(bPath); err != nil {
@@ -58,7 +58,7 @@ func TestReloadDirPrune(t *testing.T) {
 	if err := os.WriteFile(brokenPath, []byte("apiVersion: [\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if _, removed, err := reloadDir(ctx, svc, dir, dataDir, true); err == nil || removed != 0 {
+	if _, removed, err := reloadDir(ctx, svc, dir, dataDir, true, false); err == nil || removed != 0 {
 		t.Fatalf("prune with a broken file = %d removed, %v; want 0 and the parse error", removed, err)
 	}
 	if len(svc.Names()) != 2 {
@@ -67,7 +67,7 @@ func TestReloadDirPrune(t *testing.T) {
 	if err := os.Remove(brokenPath); err != nil {
 		t.Fatal(err)
 	}
-	if _, removed, err := reloadDir(ctx, svc, dir, dataDir, true); err != nil || removed != 1 {
+	if _, removed, err := reloadDir(ctx, svc, dir, dataDir, true, false); err != nil || removed != 1 {
 		t.Fatalf("prune = %d removed, %v; want 1, nil", removed, err)
 	}
 	names := svc.Names()
@@ -115,10 +115,10 @@ sinks:
 	t.Cleanup(svc.Stop)
 	ctx := context.Background()
 
-	if n, _, err := reloadDir(ctx, svc, dir, dataDir, false); err != nil || n != 1 {
+	if n, _, err := reloadDir(ctx, svc, dir, dataDir, false, false); err != nil || n != 1 {
 		t.Fatalf("first reload = %d, %v; want 1, nil", n, err)
 	}
-	if n, _, err := reloadDir(ctx, svc, dir, dataDir, false); err != nil || n != 0 {
+	if n, _, err := reloadDir(ctx, svc, dir, dataDir, false, false); err != nil || n != 0 {
 		t.Fatalf("unchanged reload = %d, %v; want 0, nil", n, err)
 	}
 
@@ -136,7 +136,7 @@ sinks:
     depends_on: [in]
     debug: {}
 `)
-	if n, _, err := reloadDir(ctx, svc, dir, dataDir, false); err != nil || n != 1 {
+	if n, _, err := reloadDir(ctx, svc, dir, dataDir, false, false); err != nil || n != 1 {
 		t.Fatalf("changed reload = %d, %v; want 1, nil", n, err)
 	}
 
@@ -148,7 +148,49 @@ sources: {}
 sinks:
   out: { depends_on: [in], debug: {} }
 `)
-	if n, _, err := reloadDir(ctx, svc, dir, dataDir, false); err == nil {
+	if n, _, err := reloadDir(ctx, svc, dir, dataDir, false, false); err == nil {
 		t.Fatalf("broken reload = %d, nil; want the verify error", n)
+	}
+}
+
+// Recursive mode walks subdirectories (tenant/team layouts) but ignores
+// hidden directories; the default stays top-level-only.
+func TestReloadDirRecursive(t *testing.T) {
+	reg, err := commandRegistry()
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir, dataDir := t.TempDir(), t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "top.yaml"), []byte(reloadPipeline("rec-top")), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	sub := filepath.Join(dir, "team-a")
+	if err := os.MkdirAll(sub, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(sub, "nested.yaml"), []byte(reloadPipeline("rec-nested")), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	hidden := filepath.Join(dir, ".git")
+	if err := os.MkdirAll(hidden, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(hidden, "skip.yaml"), []byte(reloadPipeline("rec-hidden")), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	owner := store.NewMemoryOwner()
+	t.Cleanup(func() { _ = owner.Close() })
+	svc := ops.New(ops.Options{DataDir: dataDir, Reg: reg, Stores: owner})
+	t.Cleanup(svc.Stop)
+	ctx := context.Background()
+
+	if n, _, err := reloadDir(ctx, svc, dir, dataDir, false, false); err != nil || n != 1 {
+		t.Fatalf("top-level reload = %d, %v; want 1", n, err)
+	}
+	if n, _, err := reloadDir(ctx, svc, dir, dataDir, false, true); err != nil || n != 1 {
+		t.Fatalf("recursive reload = %d, %v; want the nested file only", n, err)
+	}
+	if len(svc.Names()) != 2 {
+		t.Fatalf("deployed = %v, want top + nested", svc.Names())
 	}
 }

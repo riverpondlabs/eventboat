@@ -172,6 +172,7 @@ type runVerb struct {
 	flaggy
 	config     string
 	configDir  string
+	recursive  bool
 	overlays   stringList
 	runtime    string
 	dataDir    string
@@ -184,13 +185,14 @@ func (v *runVerb) Synopsis() string {
 	return "execute a pipeline (spool+commit+checkpoint, SQLite store); --config-dir runs every pipeline in a directory; run.mode: batch exits when every source is exhausted and all work is committed"
 }
 func (v *runVerb) Usage() string {
-	return "eventboat run --config <pipeline.yaml> [--overlay <overlay.yaml> ...] [--data-dir DIR] [--ephemeral] | eventboat run --config-dir <dir> [--runtime runtime.yaml]"
+	return "eventboat run --config <pipeline.yaml> [--overlay <overlay.yaml> ...] [--data-dir DIR] [--ephemeral] | eventboat run --config-dir <dir> [--recursive] [--runtime runtime.yaml]"
 }
 
 func (v *runVerb) SetFlags(fs *flag.FlagSet) {
 	v.setJSON(fs)
 	fs.StringVar(&v.config, "config", "", "pipeline configuration file")
 	fs.StringVar(&v.configDir, "config-dir", "", "directory of pipeline YAML files (multi-pipeline daemon with admin surface)")
+	fs.BoolVar(&v.recursive, "recursive", false, "with --config-dir, also scan subdirectories")
 	fs.Var(&v.overlays, "overlay", "base+overlay merge: apply an overlay file after --config (repeatable, in order; not with --config-dir)")
 	fs.StringVar(&v.runtime, "runtime", "", "Runtime configuration file (telemetry endpoints; default: ./eventboat.yaml)")
 	fs.StringVar(&v.dataDir, "data-dir", "data", "SQLite storage directory (deployment-level concern, POC flag)")
@@ -420,6 +422,7 @@ type mcpVerb struct {
 	stdio      bool
 	httpMode   bool
 	configDir  string
+	recursive  bool
 	runtime    string
 	dataDir    string
 	ephemeral  bool
@@ -431,7 +434,7 @@ func (v *mcpVerb) Synopsis() string {
 	return "the agent operations surface: MCP tools over stdio (agent hosts) or HTTP (with Admin REST + SSE + UI)"
 }
 func (v *mcpVerb) Usage() string {
-	return "eventboat mcp (--stdio | --http) [--config-dir <dir>] [--data-dir DIR]"
+	return "eventboat mcp (--stdio | --http) [--config-dir <dir>] [--recursive] [--data-dir DIR]"
 }
 
 func (v *mcpVerb) SetFlags(fs *flag.FlagSet) {
@@ -439,6 +442,7 @@ func (v *mcpVerb) SetFlags(fs *flag.FlagSet) {
 	fs.BoolVar(&v.stdio, "stdio", false, "speak MCP over stdin/stdout (for agent hosts to spawn)")
 	fs.BoolVar(&v.httpMode, "http", false, "serve MCP over HTTP (Streamable HTTP) together with the admin surface")
 	fs.StringVar(&v.configDir, "config-dir", "", "directory of pipeline YAML files to deploy at startup")
+	fs.BoolVar(&v.recursive, "recursive", false, "with --config-dir, also scan subdirectories")
 	fs.StringVar(&v.runtime, "runtime", "", "Runtime configuration file (default: ./eventboat.yaml)")
 	fs.StringVar(&v.dataDir, "data-dir", "", "override storage.data_dir")
 	fs.BoolVar(&v.ephemeral, "ephemeral", false, "override storage.ephemeral (in-memory stores)")

@@ -12,6 +12,12 @@ hygiene findings.
 
 ### Added
 
+- **Recursive config directories**: `run --config-dir DIR --recursive` and
+  `mcp --config-dir DIR --recursive` scan subdirectories (hidden
+  directories are skipped), covering per-team layouts without merging files
+  into one flat directory. Pipelines remain keyed by `metadata.name`, so
+  names must stay unique across subdirectories. The default stays
+  top-level-only, and SIGHUP reload uses the same scan.
 - **Bounded, jittered delivery backoff**: edge `delivery` gains
   `max_interval_ms` (cap on the computed delay; 0 keeps the engine's 30s
   ceiling) and `jitter: full` (uniform in `[0, computed]`, so retrying

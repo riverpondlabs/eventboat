@@ -24,7 +24,10 @@ ready manifest. The essentials:
   either POST the new config to `/admin/deploy` (it verifies first and
   refuses invalid configs — the no-bypass rule), send **SIGHUP** (the daemon
   re-scans the directory and deploys the new or changed files; a file whose
-  bytes match the deployed copy is skipped). A changed deploy keeps the
+  bytes match the deployed copy is skipped). `--recursive` also scans
+  subdirectories (hidden directories such as `.git` are skipped) for
+  per-team layouts; pipelines remain keyed by `metadata.name`, so names must
+  stay unique across subdirectories. A changed deploy keeps the
   previous document, so `POST /admin/rollback/{pipeline}` (or MCP
   `rollback`) verifies and restores it if a rollout is bad. SIGHUP does not
   prune by default, so either start the daemon with `--prune` (the mounted
