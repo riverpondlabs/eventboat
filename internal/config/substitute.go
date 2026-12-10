@@ -3,6 +3,7 @@ package config
 import (
 	"fmt"
 	"os"
+	"path/filepath"
 	"strings"
 )
 
@@ -20,6 +21,11 @@ type envRef struct {
 	optional bool   // leading `?`
 	def      string // fallback text after `:-`
 	hasDef   bool
+
+	// Secret references: ${secret:env:NAME} or ${secret:file:/path}.
+	isSecret   bool
+	secretKind string // env | file
+	secretArg  string
 }
 
 // parseEnvRef parses one reference at the start of s (which must begin with
@@ -36,6 +42,13 @@ func parseEnvRef(s string) (envRef, int, bool) {
 	}
 	raw := s[:2+end+1]
 	body := s[2 : 2+end]
+	if strings.HasPrefix(body, "secret:") {
+		kind, arg, ok := strings.Cut(body[len("secret:"):], ":")
+		if !ok || kind == "" || arg == "" {
+			return envRef{}, 0, false
+		}
+		return envRef{raw: raw, name: body, isSecret: true, secretKind: kind, secretArg: arg}, len(raw), true
+	}
 	optional := strings.HasPrefix(body, "?")
 	if optional {
 		body = body[1:]
@@ -98,15 +111,18 @@ func scanRefs(s string) []envRef {
 	return out
 }
 
-// expandEnvString expands plain environment references and turns `$$` into
-// the escaped-dollar sentinel. Dotted references are left for the constants
-// pass. Substituted values are never re-scanned (single-pass, ruling D1).
+// expandEnvString expands plain environment references and read-only secret
+// references, and turns `$$` into the escaped-dollar sentinel. Dotted
+// references are left for the constants pass. Substituted values are never
+// re-scanned (single-pass, ruling D1).
 //
 // It reports drop=true only when the whole scalar is an unset ${?VAR}, the
-// existing "omit the key" semantics.
-func expandEnvString(val string, line int, file string, diags *Diagnostics) (drop bool, replaced string) {
+// existing "omit the key" semantics. wholeSecret is true when the entire
+// scalar is one secret reference, so the caller can keep it a string even if
+// the secret looks numeric.
+func expandEnvString(val string, line int, file, baseDir string, secrets *[]string, diags *Diagnostics) (drop bool, replaced string, wholeSecret bool) {
 	if !strings.Contains(val, "$") {
-		return false, val
+		return false, val, false
 	}
 	var b strings.Builder
 	b.Grow(len(val))
@@ -123,8 +139,38 @@ func expandEnvString(val string, line int, file string, diags *Diagnostics) (dro
 		}
 		ref, n, ok := parseEnvRef(val[i:])
 		if !ok {
+			if strings.HasPrefix(val[i:], "${secret:") {
+				*diags = append(*diags, Diagnostic{
+					Severity: "error", Code: "cfg_secret_syntax", File: file, Line: line,
+					Message: "malformed secret reference: use ${secret:env:NAME} or ${secret:file:/path}",
+					Hint:    "secret references are read-only: env and file, no defaults or optional markers",
+				})
+				end := strings.IndexByte(val[i:], '}')
+				if end < 0 {
+					b.WriteString(val[i:])
+					i = len(val)
+				} else {
+					b.WriteString(val[i : i+end+1])
+					i += end + 1
+				}
+				continue
+			}
 			b.WriteByte('$')
 			i++
+			continue
+		}
+		if ref.isSecret {
+			secret, ok := resolveSecret(ref, baseDir, file, line, secrets, diags)
+			if !ok {
+				b.WriteString(ref.raw)
+				i += n
+				continue
+			}
+			b.WriteString(secret)
+			if strings.TrimSpace(val) == ref.raw {
+				wholeSecret = true
+			}
+			i += n
 			continue
 		}
 		if strings.Contains(ref.name, ".") {
@@ -161,7 +207,7 @@ func expandEnvString(val string, line int, file string, diags *Diagnostics) (dro
 			b.WriteString(ref.def)
 		case ref.optional:
 			if strings.TrimSpace(val) == ref.raw {
-				return true, ""
+				return true, "", false
 			}
 			// Embedded optional reference: remove it.
 		default:
@@ -174,7 +220,63 @@ func expandEnvString(val string, line int, file string, diags *Diagnostics) (dro
 		}
 		i += n
 	}
-	return false, b.String()
+	return false, b.String(), wholeSecret
+}
+
+// resolveSecret reads one ${secret:...} value. Secrets are read-only: there
+// is no command form. File paths resolve against the config's base directory
+// (absolute paths stay absolute), and one trailing newline is stripped
+// because secret files are written by tools that end lines. The value is
+// recorded so config show can mask it even under a non-obvious key; errors
+// never include it.
+func resolveSecret(ref envRef, baseDir, file string, line int, secrets *[]string, diags *Diagnostics) (string, bool) {
+	switch ref.secretKind {
+	case "env":
+		if !validEnvName(ref.secretArg) {
+			*diags = append(*diags, Diagnostic{
+				Severity: "error", Code: "cfg_secret_syntax", File: file, Line: line,
+				Message: fmt.Sprintf("%s: %q is not a valid environment variable name", ref.raw, ref.secretArg),
+				Hint:    "use ${secret:env:NAME} with letters, digits, underscore and dot",
+			})
+			return "", false
+		}
+		val, ok := os.LookupEnv(ref.secretArg)
+		if !ok {
+			*diags = append(*diags, Diagnostic{
+				Severity: "error", Code: "cfg_secret_unset", File: file, Line: line,
+				Message: fmt.Sprintf("secret environment variable %s is not set", ref.secretArg),
+				Hint:    "set the variable in the process environment",
+			})
+			return "", false
+		}
+		*secrets = append(*secrets, val)
+		return val, true
+	case "file":
+		path := ref.secretArg
+		if !filepath.IsAbs(path) {
+			path = filepath.Join(baseDir, path)
+		}
+		data, err := os.ReadFile(path)
+		if err != nil {
+			*diags = append(*diags, Diagnostic{
+				Severity: "error", Code: "cfg_secret_read", File: file, Line: line,
+				Message: fmt.Sprintf("secret file %q cannot be read: %v", path, err),
+				Hint:    "check the path and permissions",
+			})
+			return "", false
+		}
+		val := strings.TrimSuffix(string(data), "\n")
+		val = strings.TrimSuffix(val, "\r")
+		*secrets = append(*secrets, val)
+		return val, true
+	default:
+		*diags = append(*diags, Diagnostic{
+			Severity: "error", Code: "cfg_secret_syntax", File: file, Line: line,
+			Message: fmt.Sprintf("%s: unknown secret source %q", ref.raw, ref.secretKind),
+			Hint:    "supported: ${secret:env:NAME} and ${secret:file:/path}",
+		})
+		return "", false
+	}
 }
 
 // restoreEscapedDollar resolves the `$$` sentinel after the constants pass,

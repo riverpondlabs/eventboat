@@ -289,3 +289,40 @@ sinks:
 		}
 	}
 }
+
+func TestConfigShowRedactsSecretValues(t *testing.T) {
+	t.Setenv("EVENTBOAT_SHOW_SECRET", "s3cr3t")
+	dir := t.TempDir()
+	base := filepath.Join(dir, "pipeline.yaml")
+	content := `apiVersion: eventboat/v1
+kind: Pipeline
+metadata: { name: secret-show }
+constants:
+  endpoint: "https://user:${secret:env:EVENTBOAT_SHOW_SECRET}@example.test"
+sources:
+  in: { file: { path: in.jsonl } }
+sinks:
+  out: { depends_on: [in], debug: {} }
+`
+	if err := os.WriteFile(base, []byte(content), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	out, code := captureStdout(t, func() int {
+		return cmdConfigShow([]string{"--config", base})
+	})
+	if code != 0 {
+		t.Fatalf("config show exit = %d", code)
+	}
+	if strings.Contains(out, "s3cr3t") || !strings.Contains(out, "***") {
+		t.Fatalf("secret not redacted:\n%s", out)
+	}
+	raw, code := captureStdout(t, func() int {
+		return cmdConfigShow([]string{"--config", base, "--no-redact"})
+	})
+	if code != 0 {
+		t.Fatalf("config show --no-redact exit = %d", code)
+	}
+	if !strings.Contains(raw, "s3cr3t") {
+		t.Fatalf("--no-redact did not show the secret:\n%s", raw)
+	}
+}

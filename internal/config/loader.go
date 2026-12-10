@@ -138,7 +138,7 @@ func loadRoot(file, baseDir string, root *yaml.Node, origins map[*yaml.Node]over
 	}
 
 	// Pass 1: ${VAR}/${?VAR} substitution over the whole tree (values only).
-	subst := &envSubstituter{file: file, origins: origins, diags: &res.Diagnostics}
+	subst := &envSubstituter{file: file, baseDir: baseDir, origins: origins, diags: &res.Diagnostics}
 	subst.walk(root, nil)
 
 	// Pass 2: decode into generic maps.
@@ -185,6 +185,7 @@ func loadRoot(file, baseDir string, root *yaml.Node, origins map[*yaml.Node]over
 	// Pass 4: structural validation with whitelists.
 	p := &Pipeline{
 		raw:           cloneValue(raw).(map[string]any),
+		secrets:       subst.secrets,
 		pathAt:        lines.paths,
 		File:          file,
 		BaseDir:       baseDir,
@@ -1323,7 +1324,9 @@ func (li *lineIndex) file(path ...string) string {
 
 type envSubstituter struct {
 	file    string
+	baseDir string
 	origins map[*yaml.Node]overlay.Origin
+	secrets []string
 	diags   *Diagnostics
 }
 
@@ -1378,7 +1381,7 @@ func (s *envSubstituter) substituteScalar(n *yaml.Node) bool {
 	if o, ok := s.origins[n]; ok && o.File != "" {
 		sourceFile, sourceLine = o.File, o.Line
 	}
-	dropWhole, keep := expandEnvString(n.Value, sourceLine, sourceFile, s.diags)
+	dropWhole, keep, wholeSecret := expandEnvString(n.Value, sourceLine, sourceFile, s.baseDir, &s.secrets, s.diags)
 	if dropWhole {
 		return true
 	}
@@ -1386,6 +1389,13 @@ func (s *envSubstituter) substituteScalar(n *yaml.Node) bool {
 		return false
 	}
 	n.Value = keep
+	if wholeSecret {
+		// A secret is a string even when it looks numeric; retagging would
+		// silently change an opaque token into an int/bool.
+		n.Tag = "!!str"
+		n.Style = yaml.DoubleQuotedStyle
+		return false
+	}
 	retagScalar(n)
 	return false
 }
@@ -1470,7 +1480,7 @@ func (s *constantsSubstituter) substitute(v any) any {
 // expandRef resolves one scoped reference. whole is true when the reference
 // is the entire scalar, which is what lets constants keep their type.
 func (s *constantsSubstituter) expandRef(ref envRef, whole bool) (any, bool) {
-	if !strings.Contains(ref.name, ".") {
+	if ref.isSecret || !strings.Contains(ref.name, ".") {
 		return nil, false // plain ${VAR}/${?VAR} was handled by the env pass
 	}
 	scope := ref.name[:strings.Index(ref.name, ".")]

@@ -1,6 +1,10 @@
 package config
 
-import "regexp"
+import (
+	"regexp"
+	"sort"
+	"strings"
+)
 
 // raw keeps the post-substitution document the loader decoded. It is the
 // source for Document and EffectiveDocument, so both views show what the
@@ -217,6 +221,49 @@ var secretKey = regexp.MustCompile(`(?i)token|password|secret`)
 // default for `config show`; --no-redact opts out explicitly.
 func Redact(doc map[string]any) map[string]any {
 	return redactValue(doc).(map[string]any)
+}
+
+// RedactDocument applies Redact and also masks every value produced by a
+// secret reference, even when the surrounding key is not named like a
+// credential. It is the config show default; --no-redact bypasses it.
+func (p *Pipeline) RedactDocument(doc map[string]any) map[string]any {
+	out := Redact(doc)
+	if p == nil || len(p.secrets) == 0 {
+		return out
+	}
+	secrets := append([]string(nil), p.secrets...)
+	sort.Slice(secrets, func(i, j int) bool { return len(secrets[i]) > len(secrets[j]) })
+	for _, secret := range secrets {
+		if secret == "" {
+			continue
+		}
+		out = redactSecret(out, secret).(map[string]any)
+	}
+	return out
+}
+
+func redactSecret(v any, secret string) any {
+	switch t := v.(type) {
+	case map[string]any:
+		out := make(map[string]any, len(t))
+		for k, val := range t {
+			out[k] = redactSecret(val, secret)
+		}
+		return out
+	case []any:
+		out := make([]any, len(t))
+		for i, val := range t {
+			out[i] = redactSecret(val, secret)
+		}
+		return out
+	case string:
+		if strings.Contains(t, secret) {
+			return strings.ReplaceAll(t, secret, "***")
+		}
+		return t
+	default:
+		return v
+	}
 }
 
 func redactValue(v any) any {

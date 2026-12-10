@@ -25,7 +25,8 @@ verify from the loader's key index, so agents can address
    substitution (unset `${VAR}` is a `cfg_env_unset` error; unset `${?VAR}`
    omits the key; unset `${VAR:-default}` uses the fallback; `$$` is a literal
    `$`, so `$${...}` survives both passes; substituted values are *never*
-   re-scanned — single-pass, ruling D1).
+   re-scanned — single-pass, ruling D1). The same pass resolves read-only
+   `${secret:env:NAME}` and `${secret:file:/path}` references (below).
 2. **Structural decode** into generic maps.
 3. **Constants substitution.** `${constants.x}` expands (unknown constant =
    error). A scalar that is exactly one reference keeps the constant's YAML
@@ -65,6 +66,33 @@ and the cron `CRON_TZ=`/`TZ=` prefix still works. Setting both the field and
 a prefix is `cfg_run_timezone`; an unknown zone is the same code. Verify and
 the jobs scheduler share `internal/schedule.Parse`, so validation and firing
 can never disagree about the zone.
+
+## Secrets
+
+Credentials can be referenced without copying them into YAML:
+
+```yaml
+sinks:
+  victorialogs:
+    depends_on: [stamp]
+    victorialogs:
+      url: "https://user:${secret:env:VL_PASSWORD}@logs.example.test"
+```
+
+- `${secret:env:NAME}` reads the environment; an unset variable is
+  `cfg_secret_unset`.
+- `${secret:file:/run/secrets/token}` reads a file. Relative paths resolve
+  against the config's base directory (`--config` file's directory, or the
+  explicit base for content-based callers), and one trailing newline is
+  stripped. A read failure is `cfg_secret_read`.
+- Sources are deliberately limited to `env` and `file`; there is no command
+  form and no default/optional syntax (`cfg_secret_syntax`). Values are
+  always strings, even when they look numeric, and a secret may be embedded
+  in surrounding text.
+- `$$` escapes a secret reference like any other substitution.
+- `config show` masks every value that came from a secret, even under a key
+  that does not look like a credential; `--no-redact` is the explicit opt-out.
+  Diagnostics name the variable or file path, never the value.
 
 ## Base + overlays
 
@@ -333,6 +361,9 @@ Every diagnostic code that exists in the code, by emitting layer. Severity
 | `cfg_constant_unknown` | error | `${constants.x}` names an undeclared constant | `unknown constant "vip"` |
 | `cfg_constant_embed_type` | error | a list/map/null constant is embedded in text instead of standing as the whole scalar | `constant "tags" is a []interface {}; only scalars can be embedded in text` |
 | `cfg_scope_unknown` | error | unknown scope, `${parameters.*}` outside a job pipeline, or `?` on a scoped reference | `unknown scoped reference ${parameters.x}: parameters are only available in job pipelines` |
+| `cfg_secret_syntax` | error | malformed secret reference, unknown source, invalid env name, or a default/optional marker | `malformed secret reference: use ${secret:env:NAME} or ${secret:file:/path}` |
+| `cfg_secret_unset` | error | `${secret:env:NAME}` names an unset variable | `secret environment variable VL_PASSWORD is not set` |
+| `cfg_secret_read` | error | the secret file cannot be read | `secret file "..." cannot be read: ...` |
 | `overlay_read` | error | an overlay file cannot be read | `open overlays/prod.yaml: no such file or directory` |
 | `overlay_parse` | error | base or overlay is not valid YAML | `yaml: line 3: did not find expected key` |
 | `overlay_root` | error | the base or overlay root is not a mapping | `base and overlay roots must be mappings` |

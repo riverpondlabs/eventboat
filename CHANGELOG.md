@@ -12,6 +12,15 @@ hygiene findings.
 
 ### Added
 
+- **Read-only secret references**: `${secret:env:NAME}` and
+  `${secret:file:/path}` resolve credentials during the env pass, without a
+  command form or defaults. Relative file paths resolve against the config
+  base directory and one trailing newline is stripped; values stay strings
+  even when numeric; `$$` escapes a reference. `cfg_secret_syntax`,
+  `cfg_secret_unset` and `cfg_secret_read` report failures without including
+  the value. `config show` masks every secret-derived value (including one
+  embedded in a URL), even under a non-credential key; `--no-redact` opts
+  out.
 - **Diagnostic JSON Pointer paths and `run.timezone`**: every diagnostic that
   is anchored to a YAML key now carries `path` (RFC 6901, e.g.
   `/sinks/out/batch/size`) in `--json` and the shared struct, filled from the

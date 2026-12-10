@@ -65,7 +65,8 @@ type Pipeline struct {
 	// raw is the post-substitution document the loader decoded, kept for
 	// Document/EffectiveDocument. It is unexported because every accessor
 	// clones; structural parsing only reads it.
-	raw map[string]any
+	raw     map[string]any
+	secrets []string
 	// pathAt maps a source position (file, line) to a JSON Pointer, filled by
 	// the loader from the YAML key index. It lets verify annotate its
 	// diagnostics without every constructor carrying a path.

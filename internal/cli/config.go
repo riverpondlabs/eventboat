@@ -12,7 +12,6 @@ import (
 	"github.com/lynx-go/commands"
 	"gopkg.in/yaml.v3"
 
-	"github.com/riverpondlabs/eventboat/internal/config"
 	"github.com/riverpondlabs/eventboat/internal/overlay"
 	"github.com/riverpondlabs/eventboat/internal/verify"
 )
@@ -121,7 +120,7 @@ func cmdConfigShow(args []string) int {
 		return 1
 	}
 	if !*noRedact {
-		doc = config.Redact(doc)
+		doc = res.Pipeline.RedactDocument(doc)
 	}
 	switch *format {
 	case "json":
