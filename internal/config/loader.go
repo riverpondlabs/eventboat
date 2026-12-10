@@ -22,7 +22,10 @@ type Result struct {
 	Diagnostics Diagnostics
 }
 
-var envPattern = regexp.MustCompile(`\$\{(\??)([A-Za-z_][A-Za-z0-9_.]*)\}`)
+// parameterPattern finds ${parameters.x} tokens at runtime. Load-time
+// substitution uses the scanner in substitute.go (it also handles `:-`
+// defaults and `$$` escapes).
+var parameterPattern = regexp.MustCompile(`\$\{(\??)([A-Za-z_][A-Za-z0-9_.]*)\}`)
 
 // namePattern is the metadata.name contract. The name flows into file paths
 // (<data-dir>/pipelines/<name>.yaml) and the store owner's per-pipeline
@@ -134,6 +137,10 @@ func LoadBytesIn(file, baseDir string, data []byte) *Result {
 		}
 		raw[key] = cs.substitute(val)
 	}
+	// Escaped `$$` survived both passes as a sentinel (so an escaped
+	// ${constants.x} is never substituted); restore the literal dollar before
+	// structural parsing.
+	raw = restoreEscapedDollar(raw).(map[string]any)
 
 	lines := collectLines(root)
 
@@ -1050,7 +1057,7 @@ func SubstituteParameters(p *Pipeline, global map[string]any, valuesFor func(sou
 	sub = func(v any, values map[string]any) any {
 		switch t := v.(type) {
 		case string:
-			matches := envPattern.FindAllStringSubmatch(t, -1)
+			matches := parameterPattern.FindAllStringSubmatch(t, -1)
 			if len(matches) == 0 {
 				return t
 			}
@@ -1262,7 +1269,7 @@ func (s *envSubstituter) substituteScalar(n *yaml.Node) bool {
 	if n.Kind != yaml.ScalarNode || n.Tag != "!!str" {
 		return false
 	}
-	dropWhole, keep := substituteEnvString(n.Value, n.Line, s.file, s.diags)
+	dropWhole, keep := expandEnvString(n.Value, n.Line, s.file, s.diags)
 	if dropWhole {
 		return true
 	}
@@ -1295,41 +1302,6 @@ func retagScalar(n *yaml.Node) {
 	n.Style = yaml.DoubleQuotedStyle
 }
 
-// substituteEnvString expands ${VAR} (unset = error) and ${?VAR} (unset =
-// omit). Dotted names (${constants.x}, ${parameters.x}) are scoping
-// references, not environment variables, and are left for later phases.
-func substituteEnvString(val string, line int, file string, diags *Diagnostics) (drop bool, replaced string) {
-	matches := envPattern.FindAllStringSubmatch(val, -1)
-	if len(matches) == 0 {
-		return false, val
-	}
-	out := val
-	for _, m := range matches {
-		optional, name := m[1] == "?", m[2]
-		if strings.Contains(name, ".") {
-			continue // scoping reference (${constants.x}); not an env var
-		}
-		envVal, set := os.LookupEnv(name)
-		if !set {
-			if optional {
-				if strings.TrimSpace(val) == m[0] {
-					return true, ""
-				}
-				out = strings.ReplaceAll(out, m[0], "")
-				continue
-			}
-			*diags = append(*diags, Diagnostic{
-				Severity: "error", Code: "cfg_env_unset", File: file, Line: line,
-				Message: fmt.Sprintf("environment variable %s is not set", name),
-				Hint:    "set the variable, or use ${?" + name + "} to omit the key when unset",
-			})
-			continue
-		}
-		out = strings.ReplaceAll(out, m[0], envVal)
-	}
-	return false, out
-}
-
 // --- constants substitution ---
 
 type constantsSubstituter struct {
@@ -1349,54 +1321,26 @@ type constantsSubstituter struct {
 func (s *constantsSubstituter) substitute(v any) any {
 	switch t := v.(type) {
 	case string:
-		matches := envPattern.FindAllStringSubmatch(t, -1)
-		if len(matches) == 0 {
+		refs := scanRefs(t)
+		if len(refs) == 0 {
+			return t
+		}
+		// A scalar that is exactly one scoped reference keeps the referenced
+		// value's type (int/bool/list/map), which is what makes numeric
+		// constants usable in schema-typed fields.
+		if len(refs) == 1 && t == refs[0].raw {
+			if cv, replaced := s.expandRef(refs[0], true); replaced {
+				return cv
+			}
 			return t
 		}
 		out := t
-		for _, m := range matches {
-			if !strings.Contains(m[2], ".") {
-				continue // plain ${VAR}/${?VAR} was handled (or rejected) by the env pass
-			}
-			ref := m[0] // full reference text, including any optional marker
-			scope := m[2][:strings.Index(m[2], ".")]
-			optional := m[1] == "?"
-			if scope == "constants" && !optional {
-				name := strings.TrimPrefix(m[2], "constants.")
-				cv, ok := s.constants[name]
-				if !ok {
-					*s.diags = append(*s.diags, Diagnostic{
-						Severity: "error", Code: "cfg_constant_unknown", File: s.file, Line: 0,
-						Message: fmt.Sprintf("unknown constant %q", name),
-						Hint:    "declare it under constants:",
-					})
-					continue
-				}
-				s.used[name] = true
-				out = strings.ReplaceAll(out, m[0], fmt.Sprintf("%v", cv))
+		for _, ref := range refs {
+			cv, replaced := s.expandRef(ref, false)
+			if !replaced {
 				continue
 			}
-			if scope == "parameters" && !optional && s.jobParameters {
-				continue // resolved per run by the jobs runner
-			}
-			msg := fmt.Sprintf("unknown scoped reference %s: scope %q is not defined (allowed: constants)", ref, scope)
-			hint := "use ${constants.name} or a plain environment variable ${VAR}"
-			switch {
-			case scope == "parameters" && !s.jobParameters:
-				msg = fmt.Sprintf("%s: parameters are only available in job pipelines (run.mode: job)", ref)
-				hint = "declare a run: { mode: job } block, or pass the value via constants or an environment variable"
-			case scope == "parameters" && optional:
-				msg = fmt.Sprintf("%s: the optional marker '?' is only valid for environment variables; parameters are validated against their declaration", ref)
-				hint = "reference it as ${parameters.name}"
-			case scope == "constants" && optional:
-				msg = fmt.Sprintf("%s: the optional marker '?' is only valid for environment variables; constants are always defined in configuration", ref)
-				hint = "reference it as ${constants.name} (it is always present)"
-			}
-			*s.diags = append(*s.diags, Diagnostic{
-				Severity: "error", Code: "cfg_scope_unknown", File: s.file, Line: 0,
-				Message: msg,
-				Hint:    hint,
-			})
+			out = strings.ReplaceAll(out, ref.raw, fmt.Sprint(cv))
 		}
 		return out
 	case map[string]any:
@@ -1412,4 +1356,72 @@ func (s *constantsSubstituter) substitute(v any) any {
 	default:
 		return v
 	}
+}
+
+// expandRef resolves one scoped reference. whole is true when the reference
+// is the entire scalar, which is what lets constants keep their type.
+func (s *constantsSubstituter) expandRef(ref envRef, whole bool) (any, bool) {
+	if !strings.Contains(ref.name, ".") {
+		return nil, false // plain ${VAR}/${?VAR} was handled by the env pass
+	}
+	scope := ref.name[:strings.Index(ref.name, ".")]
+	if ref.hasDef {
+		*s.diags = append(*s.diags, Diagnostic{
+			Severity: "error", Code: "cfg_default_scope", File: s.file, Line: 0,
+			Message: fmt.Sprintf("%s: the :- default is only valid for environment variables", ref.raw),
+			Hint:    "use a plain environment variable ${VAR:-default}, or declare the value under constants:",
+		})
+		return nil, false
+	}
+	if scope == "constants" && !ref.optional {
+		name := strings.TrimPrefix(ref.name, "constants.")
+		cv, ok := s.constants[name]
+		if !ok {
+			*s.diags = append(*s.diags, Diagnostic{
+				Severity: "error", Code: "cfg_constant_unknown", File: s.file, Line: 0,
+				Message: fmt.Sprintf("unknown constant %q", name),
+				Hint:    "declare it under constants:",
+			})
+			return nil, false
+		}
+		s.used[name] = true
+		if whole {
+			return cloneValue(cv), true
+		}
+		if isComposite(cv) || cv == nil {
+			kind := fmt.Sprintf("%T", cv)
+			if cv == nil {
+				kind = "null"
+			}
+			*s.diags = append(*s.diags, Diagnostic{
+				Severity: "error", Code: "cfg_constant_embed_type", File: s.file, Line: 0,
+				Message: fmt.Sprintf("constant %q is a %s; only scalars can be embedded in text", name, kind),
+				Hint:    `reference it as the whole scalar: field: "${constants.` + name + `}"`,
+			})
+			return nil, false
+		}
+		return cv, true
+	}
+	if scope == "parameters" && !ref.optional && s.jobParameters {
+		return nil, false // resolved per run by the jobs runner
+	}
+	msg := fmt.Sprintf("unknown scoped reference %s: scope %q is not defined (allowed: constants)", ref.raw, scope)
+	hint := "use ${constants.name} or a plain environment variable ${VAR}"
+	switch {
+	case scope == "parameters" && !s.jobParameters:
+		msg = fmt.Sprintf("%s: parameters are only available in job pipelines (run.mode: job)", ref.raw)
+		hint = "declare a run: { mode: job } block, or pass the value via constants or an environment variable"
+	case scope == "parameters" && ref.optional:
+		msg = fmt.Sprintf("%s: the optional marker '?' is only valid for environment variables; parameters are validated against their declaration", ref.raw)
+		hint = "reference it as ${parameters.name}"
+	case scope == "constants" && ref.optional:
+		msg = fmt.Sprintf("%s: the optional marker '?' is only valid for environment variables; constants are always defined in configuration", ref.raw)
+		hint = "reference it as ${constants.name} (it is always present)"
+	}
+	*s.diags = append(*s.diags, Diagnostic{
+		Severity: "error", Code: "cfg_scope_unknown", File: s.file, Line: 0,
+		Message: msg,
+		Hint:    hint,
+	})
+	return nil, false
 }

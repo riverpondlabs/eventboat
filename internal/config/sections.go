@@ -2,6 +2,7 @@ package config
 
 import (
 	"fmt"
+	"sort"
 	"strings"
 
 	"github.com/riverpondlabs/eventboat/internal/schema"
@@ -361,66 +362,115 @@ func parseNode(file, name string, section Section, nodeRaw any, line, pluginLine
 	return n
 }
 
-// parseDependsOn accepts a string, a list of elements, or a single object
-// element. Each element is "name" or {name: {attrs}} (redesign-v3.md §5.3).
+// parseDependsOn accepts a string, a list, or a mapping of upstream name to
+// attributes. A top-level mapping may declare several upstreams; list
+// elements remain single-key for backward compatibility (redesign-v3.md §5.3).
 func parseDependsOn(file, node string, raw any, line int, res *Result) []Edge {
-	var elements []any
 	switch t := raw.(type) {
 	case string:
-		elements = []any{t}
+		return parseDependsOnName(file, node, t, line, res)
 	case []any:
-		elements = t
-	case map[string]any:
-		elements = []any{t}
-	default:
-		res.Diagnostics = append(res.Diagnostics, Diagnostic{
-			Severity: "error", Code: "cfg_bad_depends_on", File: file, Line: line,
-			Message: fmt.Sprintf("depends_on of node %q must be a name, a list, or a single-key mapping", node),
-			Hint:    `depends_on: [ingest] or depends_on: { enrich: { when: '...' } }`,
-		})
-		return nil
-	}
-	var edges []Edge
-	for _, el := range elements {
-		switch t := el.(type) {
-		case string:
-			if strings.TrimSpace(t) == "" {
-				res.Diagnostics = append(res.Diagnostics, Diagnostic{
-					Severity: "error", Code: "cfg_bad_depends_on", File: file, Line: line,
-					Message: fmt.Sprintf("depends_on of node %q contains an empty name", node), Hint: "",
-				})
-				continue
-			}
-			edges = append(edges, Edge{From: t, Line: line})
-		case map[string]any:
-			if len(t) != 1 {
-				res.Diagnostics = append(res.Diagnostics, Diagnostic{
-					Severity: "error", Code: "cfg_bad_depends_on", File: file, Line: line,
-					Message: fmt.Sprintf("depends_on object elements of node %q must have exactly one key (the upstream name)", node),
-					Hint:    `depends_on: { enrich: { when: '...' } }`,
-				})
-				continue
-			}
-			for upstream, attrsRaw := range t {
-				attrs, ok := attrsRaw.(map[string]any)
-				if !ok {
+		if len(t) == 0 {
+			res.Diagnostics = append(res.Diagnostics, Diagnostic{
+				Severity: "error", Code: "cfg_bad_depends_on", File: file, Line: line,
+				Message: fmt.Sprintf("depends_on of node %q must not be empty", node), Hint: "",
+			})
+			return nil
+		}
+		var edges []Edge
+		for _, el := range t {
+			switch e := el.(type) {
+			case string:
+				edges = append(edges, parseDependsOnName(file, node, e, line, res)...)
+			case map[string]any:
+				if len(e) != 1 {
 					res.Diagnostics = append(res.Diagnostics, Diagnostic{
 						Severity: "error", Code: "cfg_bad_depends_on", File: file, Line: line,
-						Message: fmt.Sprintf("edge attributes for %q -> %q must be a mapping", upstream, node),
-						Hint:    `depends_on: { enrich: { when: '...' } } — attrs are optional`,
+						Message: fmt.Sprintf("depends_on list elements of node %q must have exactly one key (the upstream name)", node),
+						Hint:    `list elements stay single-key; declare several upstreams in one mapping: depends_on: { enrich: {...}, audit: {...} }`,
 					})
 					continue
 				}
-				edges = append(edges, parseEdgeAttrs(file, "depends_on", &upstream, attrs, line, res))
+				for upstream, attrsRaw := range e {
+					if edge, ok := parseDependsOnEdge(file, node, upstream, attrsRaw, line, res); ok {
+						edges = append(edges, edge)
+					}
+				}
+			default:
+				res.Diagnostics = append(res.Diagnostics, Diagnostic{
+					Severity: "error", Code: "cfg_bad_depends_on", File: file, Line: line,
+					Message: fmt.Sprintf("depends_on element of node %q must be a string or a single-key mapping", node), Hint: "",
+				})
 			}
-		default:
+		}
+		return edges
+	case map[string]any:
+		if len(t) == 0 {
 			res.Diagnostics = append(res.Diagnostics, Diagnostic{
 				Severity: "error", Code: "cfg_bad_depends_on", File: file, Line: line,
-				Message: fmt.Sprintf("depends_on element of node %q must be a string or a single-key mapping", node), Hint: "",
+				Message: fmt.Sprintf("depends_on of node %q must not be empty", node), Hint: "",
 			})
+			return nil
 		}
+		// The YAML decoder has already lost the mapping's source order. Sort
+		// the names so IR/explain output is deterministic; list form keeps
+		// document order.
+		names := make([]string, 0, len(t))
+		for name := range t {
+			names = append(names, name)
+		}
+		sort.Strings(names)
+		var edges []Edge
+		for _, upstream := range names {
+			if edge, ok := parseDependsOnEdge(file, node, upstream, t[upstream], line, res); ok {
+				edges = append(edges, edge)
+			}
+		}
+		return edges
+	default:
+		res.Diagnostics = append(res.Diagnostics, Diagnostic{
+			Severity: "error", Code: "cfg_bad_depends_on", File: file, Line: line,
+			Message: fmt.Sprintf("depends_on of node %q must be a name, a list, or a mapping of upstream name to attributes", node),
+			Hint:    `depends_on: [ingest] or depends_on: { enrich: { when: '...' }, audit: null }`,
+		})
+		return nil
 	}
-	return edges
+}
+
+func parseDependsOnName(file, node, name string, line int, res *Result) []Edge {
+	if strings.TrimSpace(name) == "" {
+		res.Diagnostics = append(res.Diagnostics, Diagnostic{
+			Severity: "error", Code: "cfg_bad_depends_on", File: file, Line: line,
+			Message: fmt.Sprintf("depends_on of node %q contains an empty name", node), Hint: "",
+		})
+		return nil
+	}
+	return []Edge{{From: name, Line: line}}
+}
+
+// parseDependsOnEdge turns one upstream entry into an edge. nil and {} both
+// mean "no attributes"; anything else must be an attribute mapping.
+func parseDependsOnEdge(file, node, upstream string, attrsRaw any, line int, res *Result) (Edge, bool) {
+	if strings.TrimSpace(upstream) == "" {
+		res.Diagnostics = append(res.Diagnostics, Diagnostic{
+			Severity: "error", Code: "cfg_bad_depends_on", File: file, Line: line,
+			Message: fmt.Sprintf("depends_on of node %q contains an empty upstream name", node), Hint: "",
+		})
+		return Edge{}, false
+	}
+	switch attrs := attrsRaw.(type) {
+	case nil:
+		return parseEdgeAttrs(file, "depends_on", &upstream, nil, line, res), true
+	case map[string]any:
+		return parseEdgeAttrs(file, "depends_on", &upstream, attrs, line, res), true
+	default:
+		res.Diagnostics = append(res.Diagnostics, Diagnostic{
+			Severity: "error", Code: "cfg_bad_depends_on", File: file, Line: line,
+			Message: fmt.Sprintf("edge attributes for %q -> %q must be a mapping or null", upstream, node),
+			Hint:    `depends_on: { enrich: { when: '...' }, audit: null } — attrs are optional`,
+		})
+		return Edge{}, false
+	}
 }
 
 // parseEdgeAttrs validates one edge attribute block. container is
