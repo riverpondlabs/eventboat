@@ -9,8 +9,9 @@ import (
 	"embed"
 	"fmt"
 	"sort"
-	"strings"
 	"text/template"
+
+	"github.com/riverpondlabs/eventboat/internal/config"
 )
 
 //go:embed templates/*.yaml
@@ -67,8 +68,8 @@ func Render(name, pipelineName string) ([]byte, error) {
 		if r.Name != name {
 			continue
 		}
-		if strings.TrimSpace(pipelineName) == "" {
-			return nil, fmt.Errorf("recipes: pipeline name must not be empty")
+		if !config.ValidName(pipelineName) {
+			return nil, fmt.Errorf("recipes: invalid pipeline name %q (1-64 characters of [a-zA-Z0-9._-], starting alphanumeric, no \"..\" or Windows reserved name)", pipelineName)
 		}
 		t, err := template.New(r.Name).Option("missingkey=error").Parse(r.text)
 		if err != nil {

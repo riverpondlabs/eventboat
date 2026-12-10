@@ -41,6 +41,12 @@ var namePattern = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9._-]*$`)
 
 const maxNameLen = 64
 
+// ValidName exposes the metadata.name contract to callers that render a
+// pipeline before the loader sees it (init recipes): the same rules apply, so
+// a generated document can never smuggle a path separator or reserved name
+// past the CLI.
+func ValidName(name string) bool { return validName(name) }
+
 // validName reports whether a pipeline name satisfies namePattern. The
 // reserved-device-name rule is shared with the store owner through the leaf
 // package internal/fsname: one list, two callers.

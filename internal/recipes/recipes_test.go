@@ -42,4 +42,7 @@ func TestRenderErrors(t *testing.T) {
 	if _, err := recipes.Render("file-victorialogs", "  "); err == nil {
 		t.Fatal("blank pipeline name accepted")
 	}
+	if _, err := recipes.Render("file-victorialogs", "../escape"); err == nil {
+		t.Fatal("path-like pipeline name accepted")
+	}
 }
