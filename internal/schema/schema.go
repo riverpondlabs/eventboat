@@ -25,9 +25,11 @@ var TopLevelKeys = []string{
 var RunFields = []string{"mode", "schedule", "timezone", "overlap", "catchup_window", "skip_if_successful", "retention"}
 
 // MetadataFields is the `metadata:` field allow-list. name becomes the
-// deployed file name and store key; labels are operational identity used by
-// status selectors and never affect the store key.
-var MetadataFields = []string{"name", "labels"}
+// deployed file name and store key; namespace optionally qualifies that key
+// (namespace/name) so the same name can exist in two scopes; labels are
+// operational identity used by status selectors and never affect the store
+// key.
+var MetadataFields = []string{"name", "namespace", "labels"}
 
 // SectionFields lists the framework fields allowed at node level per section.
 // Everything else at node level must be exactly one plugin key; script/split/

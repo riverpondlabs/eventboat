@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/riverpondlabs/eventboat/internal/fsname"
 	"github.com/riverpondlabs/eventboat/internal/verify"
 )
 
@@ -35,7 +36,7 @@ func (s *Service) verifyBatch(contents []string) ([]batchItem, error) {
 			rejects = append(rejects, fmt.Sprintf("document %d: verify failed:\n%s", i+1, res.Diagnostics.ErrorLines()))
 			continue
 		}
-		name := res.Config.Name
+		name := res.Config.Key()
 		if seen[name] {
 			rejects = append(rejects, fmt.Sprintf("document %d: pipeline %q is declared more than once", i+1, name))
 			continue
@@ -91,8 +92,8 @@ func (s *Service) DeployAll(ctx context.Context, contents []string) ([]map[strin
 	names := make([]string, len(items))
 	snaps := make([]deployedSnapshot, len(items))
 	for i, it := range items {
-		names[i] = it.res.Config.Name
-		snaps[i] = readSnapshot(filepath.Join(deployDir, names[i]+".yaml"))
+		names[i] = it.res.Config.Key()
+		snaps[i] = readSnapshot(filepath.Join(deployDir, fsname.KeyBase(names[i])+".yaml"))
 	}
 
 	summaries := make([]map[string]any, 0, len(items))
@@ -174,7 +175,7 @@ func (s *Service) removeBatchPipeline(name, deployDir string) error {
 	if _, err := s.of(name); err == nil {
 		return s.Remove(name)
 	}
-	for _, file := range []string{filepath.Join(deployDir, name+".yaml"), filepath.Join(deployDir, name+".yaml.previous")} {
+	for _, file := range []string{filepath.Join(deployDir, fsname.KeyBase(name)+".yaml"), filepath.Join(deployDir, fsname.KeyBase(name)+".yaml.previous")} {
 		info, err := os.Lstat(file)
 		if err != nil {
 			continue

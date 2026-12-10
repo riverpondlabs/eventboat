@@ -85,9 +85,9 @@ func (e *Engine) processTransform(node *ir.Node, inst *instance, t registry.Tran
 	record := func(failed bool) {
 		switch flavor {
 		case "script":
-			e.Opts.Obs.RecordScript(e.IR.Config.Name, node.Name, time.Since(start), failed && kind == registry.FailureSteps)
+			e.Opts.Obs.RecordScript(e.IR.Config.Key(), node.Name, time.Since(start), failed && kind == registry.FailureSteps)
 		case "wasm":
-			e.Opts.Obs.RecordWasm(e.IR.Config.Name, node.Name, time.Since(start), failed && kind == registry.FailureTimeout)
+			e.Opts.Obs.RecordWasm(e.IR.Config.Key(), node.Name, time.Since(start), failed && kind == registry.FailureTimeout)
 		default:
 			// Generic branch (the documented promise — split and third-party
 			// flavors): no per-flavor instrument exists, so the execution is
@@ -105,7 +105,7 @@ func (e *Engine) processTransform(node *ir.Node, inst *instance, t registry.Tran
 	record(false)
 	if len(outputs) == 0 {
 		e.Metrics.NoMatch.Add(1)
-		e.Opts.Obs.RecordNoMatch(e.IR.Config.Name, node.Name)
+		e.Opts.Obs.RecordNoMatch(e.IR.Config.Key(), node.Name)
 		e.commit.done(inst.seq)
 		return
 	}
@@ -261,7 +261,7 @@ func (e *Engine) writeBatch(node *ir.Node, sink registry.Sink, insts []*instance
 	for attempt := 0; attempt <= policy.retries; attempt++ {
 		if attempt > 0 {
 			e.Metrics.Retries.Add(1)
-			e.Opts.Obs.RecordRetry(e.IR.Config.Name, node.Name)
+			e.Opts.Obs.RecordRetry(e.IR.Config.Key(), node.Name)
 			if !e.sleepBackoff(policy, attempt) {
 				return // shutdown: uncommitted, replayed later
 			}
@@ -269,7 +269,7 @@ func (e *Engine) writeBatch(node *ir.Node, sink registry.Sink, insts []*instance
 		writeCtx, cancel := context.WithTimeout(e.ctx, timeout)
 		writeStart := time.Now()
 		werr := sink.Write(writeCtx, msgs)
-		e.Opts.Obs.RecordSinkWrite(e.IR.Config.Name, node.Name, time.Since(writeStart))
+		e.Opts.Obs.RecordSinkWrite(e.IR.Config.Key(), node.Name, time.Since(writeStart))
 		cancel()
 		if werr == nil {
 			for _, r := range batch {
@@ -282,7 +282,7 @@ func (e *Engine) writeBatch(node *ir.Node, sink registry.Sink, insts []*instance
 	for _, r := range batch {
 		if r.inst.via != nil && !r.inst.via.Required {
 			e.Metrics.OptionalDrops.Add(1)
-			e.Opts.Obs.RecordOptionalDrop(e.IR.Config.Name, r.inst.via.From+" -> "+node.Name)
+			e.Opts.Obs.RecordOptionalDrop(e.IR.Config.Key(), r.inst.via.From+" -> "+node.Name)
 			e.commit.done(r.inst.seq)
 			continue
 		}
@@ -357,12 +357,12 @@ func (e *Engine) writeDeadLetter(ctx context.Context, seq int64, dl store.DeadLe
 		err := e.Store.WriteDeadLetter(dl)
 		if err == nil {
 			e.Metrics.DeadLettered.Add(1)
-			e.Opts.Obs.RecordDeadLetter(e.IR.Config.Name, dl.Node, classLabel(dl.Class))
+			e.Opts.Obs.RecordDeadLetter(e.IR.Config.Key(), dl.Node, classLabel(dl.Class))
 			e.finishSpan(seq, "dead_letter", dl.Reason)
 			return nil
 		}
 		e.Metrics.DlqFailures.Add(1)
-		e.Opts.Obs.RecordDlqFailure(e.IR.Config.Name)
+		e.Opts.Obs.RecordDlqFailure(e.IR.Config.Key())
 		select {
 		case <-time.After(e.Opts.DLBackoff):
 		case <-ctx.Done():

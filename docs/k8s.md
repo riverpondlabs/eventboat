@@ -26,8 +26,10 @@ ready manifest. The essentials:
   re-scans the directory and deploys the new or changed files; a file whose
   bytes match the deployed copy is skipped). `--recursive` also scans
   subdirectories (hidden directories such as `.git` are skipped) for
-  per-team layouts; pipelines remain keyed by `metadata.name`, so names must
-  stay unique across subdirectories. A file that fails verification does not
+  per-team layouts; pipelines are keyed by `metadata.name`, or by
+  `metadata.namespace/metadata.name` when a document sets a namespace, so
+  teams can either keep names unique globally or scope the same name with a
+  namespace (each namespace gets its own deployed file and store). A file that fails verification does not
   touch the running instance — it appears as `last_reload_error` (with
   `last_reload_at`) in that pipeline's status, so `kubectl exec ... curl
   /admin/status.json` explains a rollout that did not take effect. A changed

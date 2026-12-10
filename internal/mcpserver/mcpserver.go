@@ -83,7 +83,7 @@ func NewServer(svc *ops.Service, name, version string) *mcp.Server {
 	mcp.AddTool(server, &mcp.Tool{Name: "jobs",
 		Description: "List job run history for a deployed job pipeline (run ids, status, parameters, counts)."},
 		func(ctx context.Context, req *mcp.CallToolRequest, in struct {
-			Pipeline string `json:"pipeline"`
+			Pipeline string `json:"pipeline" jsonschema:"deployment key: metadata.name, or metadata.namespace/metadata.name when the pipeline sets a namespace"`
 			Limit    int    `json:"limit,omitempty" jsonschema:"how many runs (default 20)"`
 		}) (*mcp.CallToolResult, any, error) {
 			runs, err := svc.Jobs(in.Pipeline, in.Limit)
@@ -105,7 +105,7 @@ func NewServer(svc *ops.Service, name, version string) *mcp.Server {
 	mcp.AddTool(server, &mcp.Tool{Name: "dlq_query",
 		Description: "Query the dead letter queue of a deployed pipeline: since duration, CEL where-filter over {payload, meta}, limit."},
 		func(ctx context.Context, req *mcp.CallToolRequest, in struct {
-			Pipeline string `json:"pipeline"`
+			Pipeline string `json:"pipeline" jsonschema:"deployment key: metadata.name, or metadata.namespace/metadata.name when the pipeline sets a namespace"`
 			Since    string `json:"since,omitempty" jsonschema:"duration window, e.g. 2h"`
 			Where    string `json:"where,omitempty" jsonschema:"CEL over {payload, meta}, e.g. 'meta.region == \"eu\"'"`
 			Limit    int    `json:"limit,omitempty"`
@@ -186,7 +186,7 @@ func NewServer(svc *ops.Service, name, version string) *mcp.Server {
 	mcp.AddTool(server, &mcp.Tool{Name: "drain",
 		Description: "Stop a deployed pipeline's sources and wait for in-flight work to commit. The pipeline stays deployed (drained)."},
 		func(ctx context.Context, req *mcp.CallToolRequest, in struct {
-			Pipeline string `json:"pipeline"`
+			Pipeline string `json:"pipeline" jsonschema:"deployment key: metadata.name, or metadata.namespace/metadata.name when the pipeline sets a namespace"`
 		}) (*mcp.CallToolResult, any, error) {
 			if err := svc.Drain(in.Pipeline); err != nil {
 				return nil, nil, err
@@ -197,7 +197,7 @@ func NewServer(svc *ops.Service, name, version string) *mcp.Server {
 	mcp.AddTool(server, &mcp.Tool{Name: "pause",
 		Description: "Pause a pipeline: stop source pulls (sources resume from their persisted states on resume; at-least-once covers the window)."},
 		func(ctx context.Context, req *mcp.CallToolRequest, in struct {
-			Pipeline string `json:"pipeline"`
+			Pipeline string `json:"pipeline" jsonschema:"deployment key: metadata.name, or metadata.namespace/metadata.name when the pipeline sets a namespace"`
 		}) (*mcp.CallToolResult, any, error) {
 			if err := svc.Pause(in.Pipeline); err != nil {
 				return nil, nil, err
@@ -208,7 +208,7 @@ func NewServer(svc *ops.Service, name, version string) *mcp.Server {
 	mcp.AddTool(server, &mcp.Tool{Name: "resume",
 		Description: "Resume a paused pipeline: sources restart from their persisted commit states."},
 		func(ctx context.Context, req *mcp.CallToolRequest, in struct {
-			Pipeline string `json:"pipeline"`
+			Pipeline string `json:"pipeline" jsonschema:"deployment key: metadata.name, or metadata.namespace/metadata.name when the pipeline sets a namespace"`
 		}) (*mcp.CallToolResult, any, error) {
 			if err := svc.Resume(ctx, in.Pipeline); err != nil {
 				return nil, nil, err
@@ -219,7 +219,7 @@ func NewServer(svc *ops.Service, name, version string) *mcp.Server {
 	mcp.AddTool(server, &mcp.Tool{Name: "remove",
 		Description: "Stop a deployed pipeline and delete its deployed configuration file and rollback copy. Store data (spool, dead letters, run history) is retained. Use this to reconcile a pipeline removed from a watched config directory; SIGHUP reload does not prune by itself."},
 		func(ctx context.Context, req *mcp.CallToolRequest, in struct {
-			Pipeline string `json:"pipeline"`
+			Pipeline string `json:"pipeline" jsonschema:"deployment key: metadata.name, or metadata.namespace/metadata.name when the pipeline sets a namespace"`
 		}) (*mcp.CallToolResult, any, error) {
 			if err := svc.Remove(in.Pipeline); err != nil {
 				return nil, nil, err
@@ -230,7 +230,7 @@ func NewServer(svc *ops.Service, name, version string) *mcp.Server {
 	mcp.AddTool(server, &mcp.Tool{Name: "rollback",
 		Description: "Redeploy the configuration saved before the last changed deploy. The current config becomes the new rollback target, so repeated calls toggle versions; verify still runs first."},
 		func(ctx context.Context, req *mcp.CallToolRequest, in struct {
-			Pipeline string `json:"pipeline"`
+			Pipeline string `json:"pipeline" jsonschema:"deployment key: metadata.name, or metadata.namespace/metadata.name when the pipeline sets a namespace"`
 		}) (*mcp.CallToolResult, any, error) {
 			summary, err := svc.Rollback(ctx, in.Pipeline)
 			if err != nil {

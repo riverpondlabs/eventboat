@@ -24,6 +24,32 @@ func Sanitize(name string) string {
 	}, name)
 }
 
+// KeyBase maps a pipeline key (a bare metadata.name, or
+// metadata.namespace + "/" + metadata.name) onto the deployed-file base
+// name. A bare name is already a validated, filesystem-safe identifier and
+// keeps its historical file name unchanged; a namespaced key becomes
+// "<namespace>@<name>", flat in the pipelines directory. "@" is outside the
+// name charset (both components are validated by config), so the mapping
+// cannot confuse a namespaced key with a pipeline literally named "<ns>@<n>"
+// — that name is rejected by the loader.
+func KeyBase(key string) string {
+	if ns, name, ok := strings.Cut(key, "/"); ok {
+		return ns + "@" + name
+	}
+	return key
+}
+
+// StoreBase maps a pipeline key onto the per-pipeline store base name. Bare
+// keys keep the historical path (Sanitize(name)); a namespaced key sanitizes
+// each component and keeps the "@" separator, because the store path existed
+// before namespaces and must not move for existing pipelines.
+func StoreBase(key string) string {
+	if ns, name, ok := strings.Cut(key, "/"); ok {
+		return Sanitize(ns) + "@" + Sanitize(name)
+	}
+	return Sanitize(key)
+}
+
 // WindowsReservedName reports whether name collides with a Windows reserved
 // device name (CON, PRN, AUX, NUL, COM1-9, LPT1-9): Windows resolves such
 // file names to the devices themselves, so os.WriteFile silently writes the

@@ -9,6 +9,7 @@ import (
 	"sort"
 
 	"github.com/riverpondlabs/eventboat/internal/config"
+	"github.com/riverpondlabs/eventboat/internal/fsname"
 	"github.com/riverpondlabs/eventboat/internal/verify"
 )
 
@@ -87,7 +88,8 @@ func (s *Service) dryRunVerified(res *verify.Result, configContent string) map[s
 	cfg := res.Config
 
 	var diff DeploymentDiff
-	if old := s.named(cfg.Name); old != nil {
+	key := cfg.Key()
+	if old := s.named(key); old != nil {
 		diff = diffPipelines(old.cfg, cfg)
 		diff.Deployed = true
 	} else {
@@ -96,12 +98,12 @@ func (s *Service) dryRunVerified(res *verify.Result, configContent string) map[s
 		diff = diffPipelines(&config.Pipeline{}, cfg)
 		diff.Deployed = false
 	}
-	if current, err := os.ReadFile(filepath.Join(deployDir, cfg.Name+".yaml")); err == nil {
+	if current, err := os.ReadFile(filepath.Join(deployDir, fsname.KeyBase(key)+".yaml")); err == nil {
 		diff.Identical = string(current) == configContent
 	}
 
 	return map[string]any{
-		"pipeline":    cfg.Name,
+		"pipeline":    key,
 		"mode":        pipelineMode(cfg),
 		"nodes":       len(cfg.Order),
 		"config_hash": configHash(configContent),

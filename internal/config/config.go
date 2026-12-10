@@ -78,8 +78,13 @@ type Pipeline struct {
 	// content-based entries ("" = the process CWD — the documented rule for
 	// pure-text MCP/Admin submissions). It is the one authority the loader
 	// (grpc manifests) and the IR (wasm/codec paths) read.
-	BaseDir       string
-	Name          string
+	BaseDir string
+	Name    string
+	// Namespace is the optional metadata.namespace deployment scope. It is
+	// not part of the display name but is part of the pipeline's identity:
+	// two documents may declare the same name in different namespaces, and
+	// each gets its own deployed file, store and lease (see Key).
+	Namespace     string
 	Labels        map[string]string // metadata.labels: operational identity, not part of the store key
 	Constants     map[string]any
 	ConstantsUsed map[string]bool // constants referenced via ${constants.x} (pre-substitution truth)
@@ -145,6 +150,20 @@ type RunSpec struct {
 // explicitly configured.
 type DLQSpec struct {
 	Retention time.Duration // prune dead letters older than this; 0 (unset) = keep forever
+}
+
+// Key is the pipeline's deployment identity: "namespace/name" when
+// metadata.namespace is set, otherwise the bare name. The bare-name form is
+// the historical key, so pipelines that do not opt into a namespace keep
+// their deployed file, store database and API handle unchanged — adopting a
+// namespace starts a new identity (new store), which is why it is opt-in.
+// Names cannot contain "/" (the loader's name contract), so the qualified
+// form has exactly one separator and is unambiguous.
+func (p *Pipeline) Key() string {
+	if p.Namespace == "" {
+		return p.Name
+	}
+	return p.Namespace + "/" + p.Name
 }
 
 // IsJob reports whether the pipeline runs in job mode.

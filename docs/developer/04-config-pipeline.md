@@ -54,12 +54,23 @@ characters of `[a-zA-Z0-9._-]`, starting alphanumeric, no `..` (path
 traversal), and no Windows reserved device name (CON, PRN, AUX, NUL,
 COM1-9, LPT1-9) — the name becomes the deployed file name and the store key.
 
+`metadata.namespace` is an optional deployment scope with the same character
+rules (`cfg_namespace_invalid`). It qualifies the identity without changing
+the displayed name: a document with `namespace: team-a` and `name: orders`
+is `team-a/orders` in status, admin routes (`POST /admin/rollback/team-a/orders`),
+MCP tools and `config diff --deployed`, and it gets its own deployed file
+(`<data-dir>/pipelines/team-a@orders.yaml`), store database
+(`stores/team-a@orders.db`) and single-writer lease. Two documents may
+therefore share `metadata.name` in different namespaces; they are independent
+pipelines. A **bare name keeps the historical key unchanged** — adopting a
+namespace starts a new identity with a fresh store, which is why it is
+opt-in, and `run --config-dir` prune reconciles by key.
+
 `metadata.labels` is a flat `string → string` map for operational identity
 (`env`, `team`, `app.kubernetes.io/name`). Keys are 1–63 characters of
 `[A-Za-z0-9._-/]`; values are at most 63 characters of `[A-Za-z0-9._-]` and
 may be empty. Labels are selectable in `status` (`env=prod`, `team`,
-`!debug`) and never affect the deployed file name or store key — namespace
-isolation is still a separate, future capability.
+`!debug`) and never affect the deployed file name, store key or namespace.
 
 `Pipeline.Order` is the YAML **document order** of node declarations
 (candidate 06), preserved from the node stream: jobs binds `cursor` to the
@@ -136,7 +147,9 @@ takes one document; for those surfaces generate a file with
   merged repeatedly and deterministically;
 - changing `metadata.name` is allowed but warns (`cfg_overlay_name`): the
   name is the deployment and store identity, so an accidental rename is worth
-  surfacing.
+  surfacing. Setting or changing `metadata.namespace` does **not** warn — one
+  base pipeline scoped per environment (`namespace: prod`) is the intended
+  use of overlays, and the namespace equally qualifies the identity.
 
 `config merge` is a pure document operation: it does not perform `${VAR}` or
 `${constants.x}` substitution and does not validate plugins. The loader runs
@@ -416,6 +429,7 @@ Every diagnostic code that exists in the code, by emitting layer. Severity
 | `cfg_metadata_labels` | error | `metadata.labels` is not a mapping, or a value is not a string | `metadata.labels["env"] must be a string, got int` |
 | `cfg_label_invalid` | error | a label key/value violates the selector-safe charset or length | `metadata.labels key "has space" must be 1-63 characters...` |
 | `cfg_name_invalid` | error | name violates charset/`..`/reserved-name rules | `metadata.name "con" must be 1-64 characters of [a-zA-Z0-9._-]...` |
+| `cfg_namespace_invalid` | error | namespace is not a string or violates the name rules | `metadata.namespace "../evil" must be 1-64 characters of [a-zA-Z0-9._-]...` |
 | `cfg_env_unset` | error | `${VAR}` references an unset variable | `environment variable TOKEN is not set` |
 | `cfg_env_syntax` | error | `${?VAR:-default}` combines the optional marker with a default, or a default contains a nested `${...}` reference | `${?TOKEN:-x} combines the optional marker '?' with a default` |
 | `cfg_default_scope` | error | `:-` used on a scoped reference (`${constants.x:-y}`) | `${constants.tier:-x}: the :- default is only valid for environment variables` |

@@ -174,12 +174,14 @@ func (o *Owner) open(pipeline string) (Store, error) {
 }
 
 // path is the canonical on-disk location: <dataDir>/stores/<sanitized>.db.
-// The pipeline name flows into a file base name, so it is sanitized to the
+// The pipeline key flows into a file base name, so it is sanitized to the
 // conservative charset and checked against the Windows reserved device names
 // — a sanitized name can still spell CON, and CON.db targets the console,
-// not a file.
+// not a file. Namespaced keys keep their "@" separator (fsname.StoreBase), so
+// two pipelines with the same name in different namespaces get distinct
+// stores, and a namespaced pipeline cannot collide with a bare-name one.
 func (o *Owner) path(pipeline string) (string, error) {
-	name := fsname.Sanitize(pipeline)
+	name := fsname.StoreBase(pipeline)
 	if name == "" {
 		return "", fmt.Errorf("store owner: pipeline %q has an empty store name", pipeline)
 	}

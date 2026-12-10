@@ -163,6 +163,23 @@ sinks:
 	if body := post("/admin/deploy", string(badBatch), http.StatusBadRequest); !strings.Contains(body, "nothing was applied") {
 		t.Fatalf("bad batch diagnostics = %s", body)
 	}
+	// A namespace makes the same name a separate identity, and the qualified
+	// key (with its slash) addresses it on the pipeline routes.
+	nsPipeline := strings.Replace(tiny2, "metadata: { name: tiny2 }", "metadata: { name: tiny2, namespace: team }", 1)
+	nsBody, _ := json.Marshal(map[string]string{"config": nsPipeline})
+	post("/admin/deploy", string(nsBody), http.StatusOK)
+	if status := get("/admin/status.json", 200); !strings.Contains(status, `"pipeline":"team/tiny2"`) || !strings.Contains(status, `"namespace":"team"`) {
+		t.Fatalf("namespaced status = %s", status)
+	}
+	// The bare tiny2 and team/tiny2 are independent instances.
+	if status := get("/admin/status.json", 200); !strings.Contains(status, `"pipeline":"tiny2"`) {
+		t.Fatalf("bare tiny2 disappeared under a namespaced deploy: %s", status)
+	}
+	post("/admin/pause/team/tiny2", "", http.StatusOK)
+	post("/admin/remove/team/tiny2", "", http.StatusOK)
+	if status := get("/admin/status.json", 200); strings.Contains(status, `"team/tiny2"`) || !strings.Contains(status, `"pipeline":"tiny2"`) {
+		t.Fatalf("remove by qualified key = %s", status)
+	}
 
 	// Catalog and the UI are served.
 	if cat := get("/admin/catalog.json", 200); !strings.Contains(cat, `"sources"`) {

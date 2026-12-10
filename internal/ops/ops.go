@@ -21,6 +21,7 @@ import (
 	"github.com/riverpondlabs/eventboat/internal/config"
 	"github.com/riverpondlabs/eventboat/internal/dlq"
 	"github.com/riverpondlabs/eventboat/internal/engine"
+	"github.com/riverpondlabs/eventboat/internal/fsname"
 	"github.com/riverpondlabs/eventboat/internal/ir"
 	"github.com/riverpondlabs/eventboat/internal/jobs"
 	"github.com/riverpondlabs/eventboat/internal/obs"
@@ -364,7 +365,12 @@ func (s *Service) deployLocked(ctx context.Context, res *verify.Result, configCo
 	if err := s.checkExecPolicy(cfg); err != nil {
 		return nil, err
 	}
-	file := filepath.Join(deployDir, cfg.Name+".yaml")
+	// The key (namespace/name or the bare name) is the deployment identity:
+	// it names the deployed file, the lifecycle mutex, the status entry and
+	// the API handle, so two pipelines may share metadata.name in different
+	// namespaces without touching each other.
+	key := cfg.Key()
+	file := filepath.Join(deployDir, fsname.KeyBase(key)+".yaml")
 
 	// Persist the deployed config (jobs reload it per run; restarts re-read
 	// it). The write is inside the lifecycle lock: a concurrent Remove must
@@ -381,13 +387,13 @@ func (s *Service) deployLocked(ctx context.Context, res *verify.Result, configCo
 	}
 
 	previous := "none"
-	old := s.named(cfg.Name)
+	old := s.named(key)
 	generation := int64(1)
 	if old != nil {
 		previous = old.kind
 		generation = old.generation + 1
 		if !old.shutdown() {
-			return nil, fmt.Errorf("deploy: pipeline %q: the previous instance did not stop; refusing to start a replacement while its runs may still be executing", cfg.Name)
+			return nil, fmt.Errorf("deploy: pipeline %q: the previous instance did not stop; refusing to start a replacement while its runs may still be executing", key)
 		}
 	}
 	m, err := s.startManaged(ctx, cfg, res.Pipeline, file, configHash(configContent), generation)
@@ -395,18 +401,18 @@ func (s *Service) deployLocked(ctx context.Context, res *verify.Result, configCo
 		// The old instance is stopped and no replacement exists: the
 		// pipeline is not deployed any more. Drop the entry instead of
 		// leaving a stopped instance reporting its previous status.
-		s.drop(cfg.Name, old)
+		s.drop(key, old)
 		return nil, err
 	}
 	// The deployed bytes are now the verified config, whatever the last
 	// directory reload said: a stale failure would misreport the instance.
-	s.ClearReloadFailure(cfg.Name)
+	s.ClearReloadFailure(key)
 	s.emit("deploy", map[string]any{
-		"pipeline": cfg.Name, "mode": m.kind, "replaced": previous,
+		"pipeline": key, "mode": m.kind, "replaced": previous,
 		"config_hash": m.hash, "generation": m.generation,
 	})
 	return map[string]any{
-		"pipeline": cfg.Name, "mode": m.kind, "replaced": previous,
+		"pipeline": key, "mode": m.kind, "replaced": previous,
 		"nodes": len(cfg.Order), "config_hash": m.hash, "generation": m.generation,
 	}, nil
 }
@@ -455,8 +461,8 @@ func (s *Service) Rollback(ctx context.Context, pipeline string) (map[string]any
 	if res.Pipeline == nil {
 		return nil, fmt.Errorf("rollback rejected: the previous config no longer verifies:\n%s", res.Diagnostics.ErrorLines())
 	}
-	if res.Config.Name != pipeline {
-		return nil, fmt.Errorf("rollback: pipeline %q: previous config declares %q; refusing to deploy a different pipeline", pipeline, res.Config.Name)
+	if res.Config.Key() != pipeline {
+		return nil, fmt.Errorf("rollback: pipeline %q: previous config declares %q; refusing to deploy a different pipeline", pipeline, res.Config.Key())
 	}
 	return s.deployLocked(ctx, res, string(raw), deployDir)
 }
@@ -566,9 +572,10 @@ func (s *Service) drop(name string, want *managed) {
 // store, across processes (candidate 08). The caller owns the per-pipeline
 // lifecycle mutex.
 func (s *Service) startManaged(ctx context.Context, cfg *config.Pipeline, pip *ir.Pipeline, file, hash string, generation int64) (*managed, error) {
-	lease, err := s.opts.Stores.Acquire(cfg.Name)
+	key := cfg.Key()
+	lease, err := s.opts.Stores.Acquire(key)
 	if err != nil {
-		return nil, fmt.Errorf("deploy: pipeline %q: %w; use the admin/MCP surface against the running process (the `trigger` tool for job runs, `dlq_replay` for dead letters) instead of starting a second engine on the same store", cfg.Name, err)
+		return nil, fmt.Errorf("deploy: pipeline %q: %w; use the admin/MCP surface against the running process (the `trigger` tool for job runs, `dlq_replay` for dead letters) instead of starting a second engine on the same store", key, err)
 	}
 	// The instance outlives the Deploy/Resume CALL: an MCP/HTTP request
 	// context is canceled when its response is sent, which must not stop a
@@ -576,13 +583,13 @@ func (s *Service) startManaged(ctx context.Context, cfg *config.Pipeline, pip *i
 	// business (shutdown/Stop).
 	runCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
 	m := &managed{
-		name: cfg.Name, file: file, cfg: cfg, pip: pip, cancel: cancel,
+		name: key, file: file, cfg: cfg, pip: pip, cancel: cancel,
 		done: make(chan struct{}), started: s.opts.Clock(), status: stateRunning, lease: lease,
 		hash: hash, generation: generation, deployedAt: s.opts.Clock(),
 	}
 	if cfg.IsJob() {
 		m.kind = "job"
-		st, err := s.opts.Stores.Open(cfg.Name)
+		st, err := s.opts.Stores.Open(key)
 		if err != nil {
 			cancel()
 			m.releaseLease()
@@ -622,7 +629,7 @@ func (s *Service) startManaged(ctx context.Context, cfg *config.Pipeline, pip *i
 			jm.Stop()
 		}()
 		if err := <-startup; err != nil {
-			return nil, fmt.Errorf("deploy: pipeline %q: start: %w", cfg.Name, err)
+			return nil, fmt.Errorf("deploy: pipeline %q: start: %w", key, err)
 		}
 		s.install(m)
 		return m, nil
@@ -644,7 +651,7 @@ func (s *Service) startManaged(ctx context.Context, cfg *config.Pipeline, pip *i
 		pip = built
 		m.pip = built
 	}
-	st, err := s.opts.Stores.Open(cfg.Name)
+	st, err := s.opts.Stores.Open(key)
 	if err != nil {
 		cancel()
 		m.releaseLease()
@@ -789,7 +796,8 @@ func (s *Service) Names() []string {
 // Status snapshots every deployed pipeline (rates are deltas over the last
 // snapshot window).
 type PipelineStatus struct {
-	Pipeline   string            `json:"pipeline"`
+	Pipeline   string            `json:"pipeline"` // deployment key: "name" or "namespace/name"
+	Namespace  string            `json:"namespace,omitempty"`
 	Mode       string            `json:"mode"`
 	Status     string            `json:"status"`
 	Error      string            `json:"error,omitempty"`
@@ -833,7 +841,7 @@ func (s *Service) Status() []PipelineStatus {
 	for _, m := range s.pipelines {
 		m.mu.Lock()
 		st := PipelineStatus{
-			Pipeline: m.name, Mode: m.kind, Status: m.status, Error: m.err,
+			Pipeline: m.name, Namespace: m.cfg.Namespace, Mode: m.kind, Status: m.status, Error: m.err,
 			ConfigHash: m.hash, Generation: m.generation, DeployedAt: m.deployedAt,
 			Labels: cloneLabels(m.cfg.Labels),
 		}
@@ -864,7 +872,7 @@ func (s *Service) Status() []PipelineStatus {
 			st.DeadLettered = m.eng.Metrics.DeadLettered.Load()
 		}
 		if m.jobs != nil {
-			if runs, err := s.jobsRuns(m.name, 5); err == nil {
+			if runs, err := s.jobsRuns(m.name, m.cfg.Name, 5); err == nil {
 				st.RecentRuns = runs
 				// Newest first: the FIRST runnable run is the latest one.
 				// The old loop kept overwriting, so several runnable runs
@@ -906,8 +914,12 @@ func (s *Service) Status() []PipelineStatus {
 	return out
 }
 
-func (s *Service) jobsRuns(name string, limit int) ([]store.JobRun, error) {
-	st, err := s.opts.Stores.Open(name)
+// jobsRuns reads run history from the store of `key`. Rows are partitioned
+// by the unqualified name (the engine and job manager write cfg.Name), which
+// is unique inside that per-key store file; the caller passes both because
+// Status already holds the managed entry and must not re-enter the map lock.
+func (s *Service) jobsRuns(key, name string, limit int) ([]store.JobRun, error) {
+	st, err := s.opts.Stores.Open(key)
 	if err != nil {
 		return nil, err
 	}
@@ -916,13 +928,14 @@ func (s *Service) jobsRuns(name string, limit int) ([]store.JobRun, error) {
 
 // Jobs lists run history for a job pipeline.
 func (s *Service) Jobs(pipeline string, limit int) ([]store.JobRun, error) {
-	if _, err := s.of(pipeline); err != nil {
+	m, err := s.of(pipeline)
+	if err != nil {
 		return nil, err
 	}
 	if limit <= 0 {
 		limit = 20
 	}
-	return s.jobsRuns(pipeline, limit)
+	return s.jobsRuns(pipeline, m.cfg.Name, limit)
 }
 
 // Trigger fires a job run. wait=true blocks for the terminal record
@@ -1028,7 +1041,7 @@ func (s *Service) DeadLetterQuery(pipeline, since, where string, limit int) ([]s
 	if err != nil {
 		return nil, err
 	}
-	dls, err := st.DeadLettersSince(pipeline, sinceT)
+	dls, err := st.DeadLettersSince(m.cfg.Name, sinceT)
 	if err != nil {
 		return nil, err
 	}
@@ -1080,7 +1093,7 @@ func (s *Service) DeadLetterReplay(pipeline string, ids []int64, at string) (int
 	if err != nil {
 		return 0, err
 	}
-	dls, err := st.DeadLetters(pipeline)
+	dls, err := st.DeadLetters(m.cfg.Name)
 	if err != nil {
 		return 0, err
 	}

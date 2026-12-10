@@ -185,7 +185,7 @@ func defaultString(v, fallback string) string {
 func metadataSchema() map[string]any {
 	return map[string]any{
 		"type":                 "object",
-		"description":          "Pipeline identity: metadata.name becomes the deployed file name and store key.",
+		"description":          "Pipeline identity: metadata.name becomes the deployed file name and store key; metadata.namespace qualifies both (namespace/name).",
 		"required":             []any{"name"},
 		"additionalProperties": false,
 		"properties": map[string]any{
@@ -195,6 +195,13 @@ func metadataSchema() map[string]any {
 				"maxLength":   64,
 				"pattern":     "^[A-Za-z0-9][A-Za-z0-9._-]*$",
 				"description": "1-64 characters of [a-zA-Z0-9._-], starting with a letter or digit.",
+			},
+			"namespace": map[string]any{
+				"type":        "string",
+				"minLength":   1,
+				"maxLength":   64,
+				"pattern":     "^[A-Za-z0-9][A-Za-z0-9._-]*$",
+				"description": "Optional deployment scope with the same character rules as name. Two documents may share a name in different namespaces; the qualified identity (namespace/name) keys the deployed file, store and admin/MCP handle.",
 			},
 			"labels": map[string]any{
 				"type":                 "object",

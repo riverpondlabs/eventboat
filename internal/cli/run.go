@@ -93,13 +93,13 @@ func cmdRun(args []string, jsonOut bool) int {
 	// A one-shot run is an engine writer: hold the cross-process store lease
 	// for its whole life, or refuse when another process (the daemon) owns
 	// the pipeline (candidate 08).
-	lease, err := acquireRunLease(owner, "run", pip.Config.Name)
+	lease, err := acquireRunLease(owner, "run", pip.Config.Key())
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		return 1
 	}
 	defer func() { _ = lease.Release() }()
-	st, err := owner.Open(pip.Config.Name)
+	st, err := owner.Open(pip.Config.Key())
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "run: open store: %v\n", err)
 		return 2
@@ -108,7 +108,7 @@ func cmdRun(args []string, jsonOut bool) int {
 	// Job pipelines run under the jobs manager (scheduler + admission + run
 	// history, §5.8); continuous pipelines run the plain engine.
 	if pip.Config.IsJob() {
-		return runJobPipeline(*configPath, overlays, pip, reg, st, rt.Storage, storeDesc(owner, rt.Storage.Ephemeral, pip.Config.Name), jsonOut, observer)
+		return runJobPipeline(*configPath, overlays, pip, reg, st, rt.Storage, storeDesc(owner, rt.Storage.Ephemeral, pip.Config.Key()), jsonOut, observer)
 	}
 
 	engOpts := engine.DefaultOptions().WithLimits(pip.Config.Limits)
@@ -124,7 +124,7 @@ func cmdRun(args []string, jsonOut bool) int {
 	defer cancel()
 
 	if !jsonOut {
-		fmt.Printf("eventboat: running pipeline %q (store: %s)\n", pip.Config.Name, storeDesc(owner, rt.Storage.Ephemeral, pip.Config.Name))
+		fmt.Printf("eventboat: running pipeline %q (store: %s)\n", pip.Config.Key(), storeDesc(owner, rt.Storage.Ephemeral, pip.Config.Key()))
 	}
 	runErr := make(chan error, 1)
 	go func() { runErr <- eng.Run(ctx) }()
@@ -134,7 +134,7 @@ func cmdRun(args []string, jsonOut bool) int {
 		m := &eng.Metrics
 		if jsonOut {
 			b, _ := json.Marshal(map[string]any{
-				"pipeline":          pip.Config.Name,
+				"pipeline":          pip.Config.Key(),
 				"outstanding":       outstanding,
 				"committed_through": committedThrough,
 				"arrived_max":       arrived,
@@ -151,7 +151,7 @@ func cmdRun(args []string, jsonOut bool) int {
 			return
 		}
 		fmt.Printf("eventboat: pipeline %q stopped: committedThrough=%d outstanding=%d arrivedMax=%d in=%d committed=%d deadLettered=%d celErrors=%d noMatch=%d retries=%d\n",
-			pip.Config.Name, committedThrough, outstanding, arrived,
+			pip.Config.Key(), committedThrough, outstanding, arrived,
 			m.MessagesIn.Load(), m.CommittedCount.Load(), m.DeadLettered.Load(),
 			m.CelEvalErrors.Load(), m.NoMatch.Load(), m.Retries.Load())
 	}
@@ -251,7 +251,7 @@ func runJobPipeline(configPath string, overlays []string, pip *ir.Pipeline, reg 
 			schedule = "manual/trigger only"
 		}
 		fmt.Printf("eventboat: job pipeline %q (schedule: %s, overlap: %s, store: %s)\n",
-			pip.Config.Name, schedule, pip.Config.Run.Overlap, storePath)
+			pip.Config.Key(), schedule, pip.Config.Run.Overlap, storePath)
 	}
 	<-ctx.Done()
 	m.Stop()

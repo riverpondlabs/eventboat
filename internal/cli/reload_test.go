@@ -192,6 +192,70 @@ func reloadStatus(t *testing.T, svc *ops.Service, name string) ops.PipelineStatu
 	return ops.PipelineStatus{}
 }
 
+// Namespace-qualified pipelines are separate deployments even when they share
+// metadata.name: the reload compares and prunes by key, and their deployed
+// copies live in distinct files in the flat pipelines directory.
+func TestReloadDirNamespacedPipelines(t *testing.T) {
+	reg, err := commandRegistry()
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir, dataDir := t.TempDir(), t.TempDir()
+	write := func(rel, ns, name string) {
+		t.Helper()
+		path := filepath.Join(dir, rel)
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		body := strings.Replace(reloadPipeline(name), "metadata: { name: "+name+" }", "metadata: { name: "+name+", namespace: "+ns+" }", 1)
+		if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("a/shared.yaml", "team-a", "shared")
+	write("b/shared.yaml", "team-b", "shared")
+	owner := store.NewMemoryOwner()
+	t.Cleanup(func() { _ = owner.Close() })
+	svc := ops.New(ops.Options{DataDir: dataDir, Reg: reg, Stores: owner})
+	t.Cleanup(svc.Stop)
+	ctx := context.Background()
+
+	if n, _, err := reloadDir(ctx, svc, dir, dataDir, false, true); err != nil || n != 2 {
+		t.Fatalf("initial reload = %d, %v; want 2", n, err)
+	}
+	if got := svc.Names(); len(got) != 2 || got[0] != "team-a/shared" || got[1] != "team-b/shared" {
+		t.Fatalf("names = %v", got)
+	}
+	for _, base := range []string{"team-a@shared.yaml", "team-b@shared.yaml"} {
+		if _, err := os.Stat(filepath.Join(dataDir, "pipelines", base)); err != nil {
+			t.Fatalf("%s: %v", base, err)
+		}
+	}
+	// An unchanged reload re-reads both files and deploys neither (the
+	// comparison uses the qualified deployed path).
+	if n, _, err := reloadDir(ctx, svc, dir, dataDir, false, true); err != nil || n != 0 {
+		t.Fatalf("unchanged reload = %d, %v; want 0", n, err)
+	}
+	// Prune removes only the pipeline whose file disappeared.
+	if err := os.Remove(filepath.Join(dir, "a", "shared.yaml")); err != nil {
+		t.Fatal(err)
+	}
+	if _, removed, err := reloadDir(ctx, svc, dir, dataDir, true, true); err != nil || removed != 1 {
+		t.Fatalf("prune = %d removed, %v; want 1", removed, err)
+	}
+	if got := namesOf(svc); !got["team-b/shared"] || got["team-a/shared"] {
+		t.Fatalf("names after prune = %v", got)
+	}
+}
+
+func namesOf(svc *ops.Service) map[string]bool {
+	out := map[string]bool{}
+	for _, n := range svc.Names() {
+		out[n] = true
+	}
+	return out
+}
+
 // Recursive mode walks subdirectories (tenant/team layouts) but ignores
 // hidden directories; the default stays top-level-only.
 func TestReloadDirRecursive(t *testing.T) {

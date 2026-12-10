@@ -288,6 +288,24 @@ func loadRoot(file, baseDir string, root *yaml.Node, origins map[*yaml.Node]over
 					})
 				}
 			}
+			if ns, ok := meta["namespace"].(string); ok {
+				p.Namespace = strings.TrimSpace(ns)
+				if p.Namespace != "" && !validName(p.Namespace) {
+					res.Diagnostics = append(res.Diagnostics, Diagnostic{
+						Severity: "error", Code: "cfg_namespace_invalid", File: lines.file("metadata", "namespace"), Line: lines.line("metadata", "namespace"),
+						Message: fmt.Sprintf("metadata.namespace %q must be 1-64 characters of [a-zA-Z0-9._-], start with a letter or digit, and contain no \"..\" or Windows reserved device name", p.Namespace),
+						Hint:    "e.g. metadata: { namespace: team-a, name: orders }; the namespace qualifies the deployed file, store and API handle (team-a/orders)",
+					})
+					p.Namespace = ""
+				}
+			} else if raw, present := meta["namespace"]; present && raw != nil {
+				res.Diagnostics = append(res.Diagnostics, Diagnostic{
+					Severity: "error", Code: "cfg_namespace_invalid", File: lines.file("metadata", "namespace"), Line: lines.line("metadata", "namespace"),
+					Message: "metadata.namespace must be a string",
+					Hint:    "omit it for a bare-name pipeline, or set e.g. namespace: team-a",
+				})
+				p.Namespace = ""
+			}
 			if name, ok := meta["name"].(string); ok && strings.TrimSpace(name) != "" {
 				p.Name = name
 			} else if _, present := meta["name"]; present {

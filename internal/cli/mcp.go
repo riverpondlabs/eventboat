@@ -19,6 +19,7 @@ import (
 
 	"github.com/riverpondlabs/eventboat/internal/admin"
 	"github.com/riverpondlabs/eventboat/internal/config"
+	"github.com/riverpondlabs/eventboat/internal/fsname"
 	"github.com/riverpondlabs/eventboat/internal/mcpserver"
 	"github.com/riverpondlabs/eventboat/internal/obs"
 	"github.com/riverpondlabs/eventboat/internal/ops"
@@ -278,9 +279,9 @@ func reloadDir(ctx context.Context, svc *ops.Service, dir, dataDir string, prune
 			// file owns, so a later prune would be unsafe.
 			complete = false
 		} else {
-			pipeline = lr.Pipeline.Name
+			pipeline = lr.Pipeline.Key()
 			desired[pipeline] = true
-			if prev, err := os.ReadFile(filepath.Join(dataDir, "pipelines", pipeline+".yaml")); err == nil && bytes.Equal(prev, content) {
+			if prev, err := os.ReadFile(filepath.Join(dataDir, "pipelines", fsname.KeyBase(pipeline)+".yaml")); err == nil && bytes.Equal(prev, content) {
 				// The deployed bytes are the file's bytes: a failure recorded
 				// by an earlier reload no longer describes the instance.
 				svc.ClearReloadFailure(pipeline)

@@ -68,13 +68,13 @@ func cmdTrigger(args []string, jsonOut bool) int {
 	defer func() { _ = owner.Close() }()
 	// One writer per pipeline store: refuse while a daemon (or another
 	// one-shot verb) owns the pipeline (candidate 08).
-	lease, err := acquireRunLease(owner, "trigger", cfg.Name)
+	lease, err := acquireRunLease(owner, "trigger", cfg.Key())
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		return 1
 	}
 	defer func() { _ = lease.Release() }()
-	st, err := owner.Open(cfg.Name)
+	st, err := owner.Open(cfg.Key())
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "trigger: open store: %v\n", err)
 		return 2
@@ -103,7 +103,7 @@ func cmdTrigger(args []string, jsonOut bool) int {
 
 	if jsonOut {
 		out, _ := json.Marshal(map[string]any{
-			"run_id": runID, "pipeline": cfg.Name,
+			"run_id": runID, "pipeline": cfg.Key(),
 			"status": jr.Status, "rows_read": jr.RowsRead,
 			"delivered": jr.Delivered, "dead_lettered": jr.DeadLettered,
 			"error": jr.Error, "started_at": jr.StartedAt, "ended_at": jr.EndedAt,
@@ -198,10 +198,11 @@ func cmdJobs(args []string, jsonOut bool) int {
 		return 1
 	}
 	name := lr.Pipeline.Name
+	key := lr.Pipeline.Key()
 
 	owner := store.NewOwner(dataDir)
 	defer func() { _ = owner.Close() }()
-	st, err := owner.Open(name)
+	st, err := owner.Open(key)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "jobs: open store: %v\n", err)
 		return 2

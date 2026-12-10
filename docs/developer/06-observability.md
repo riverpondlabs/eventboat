@@ -177,14 +177,20 @@ error says which pipelines it could not put back. `dry_run` on a batch
 returns the per-document diff list under `pipelines` and writes nothing.
 
 Every deployed instance carries a deployment identity in the status snapshot:
-`config_hash` is the SHA-256 of the submitted YAML bytes (before env/secret
-substitution, so no credential value is hashed), `generation` counts
-successful deploys of that name in this process (a Resume keeps the
-instance's identity; a Deploy after Remove starts a new lifecycle at 1), and
-`deployed_at` is when the instance started. The same values ride the deploy
-response and event, so an agent can tell a no-op redeploy from a changed one
-without comparing files. Each changed deploy copies the previous document to
-`<dataDir>/pipelines/<name>.yaml.previous` before replacing it; `rollback`
+`pipeline` is the deployment **key** — `metadata.name`, or
+`metadata.namespace/metadata.name` when the document sets a namespace — and
+`namespace` repeats the scope for filters that do not want to split the key.
+The key is the handle every pipeline-scoped surface takes: MCP tool arguments
+and the admin routes (`POST /admin/pause/team-a/orders`; Go's wildcard path
+segment carries the slash). `config_hash` is the SHA-256 of the submitted YAML
+bytes (before env/secret substitution, so no credential value is hashed),
+`generation` counts successful deploys of that key in this process (a Resume
+keeps the instance's identity; a Deploy after Remove starts a new lifecycle at
+1), and `deployed_at` is when the instance started. The same values ride the
+deploy response and event, so an agent can tell a no-op redeploy from a
+changed one without comparing files. Each changed deploy copies the previous
+document to `<dataDir>/pipelines/<base>.yaml.previous` before replacing it
+(`<base>` is the name, or `namespace@name`); `rollback`
 verifies and redeploys that copy (the displaced current document becomes the
 next rollback target, so repeated calls toggle). SIGHUP reload deploys only
 changed files; pruning is opt-in (`eventboat run --config-dir ... --prune`),

@@ -96,13 +96,26 @@ func TestOwnerNameRules(t *testing.T) {
 	if got := owner.OpenHandles(); got != 0 {
 		t.Fatalf("rejected opens cached %d handles", got)
 	}
-	// A sanitizable name that is not reserved opens under the sanitized file.
-	path, err := owner.Path("a.b/c")
+	// A bare name keeps the historical sanitized path; a namespaced key
+	// sanitizes each component and keeps the "@" separator, so two pipelines
+	// called "sync" in different namespaces (or a bare "a_b") never share a
+	// store file.
+	path, err := owner.Path("a.b")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := filepath.Join(owner.dataDir, "stores", "a_b_c.db"); path != want {
-		t.Fatalf("Path = %q, want %q", path, want)
+	if want := filepath.Join(owner.dataDir, "stores", "a_b.db"); path != want {
+		t.Fatalf("Path(a.b) = %q, want %q", path, want)
+	}
+	path, err = owner.Path("a.b/c")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := filepath.Join(owner.dataDir, "stores", "a_b@c.db"); path != want {
+		t.Fatalf("Path(a.b/c) = %q, want %q", path, want)
+	}
+	if other, err := owner.Path("a_b"); err != nil || other == path {
+		t.Fatalf("bare a_b shares the namespaced store: %q, %v", other, err)
 	}
 }
 

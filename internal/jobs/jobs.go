@@ -274,7 +274,7 @@ func (m *Manager) maybeCatchup(ctx context.Context) {
 	// inside the window.
 	if now.Sub(first) > window {
 		m.opts.CatchupTicksSkipped(1)
-		m.opts.obs().RecordCatchupSkip(m.cfg.Name)
+		m.opts.obs().RecordCatchupSkip(m.cfg.Key())
 	}
 	latest := lastTickBefore(sched, lastTick, now)
 	if !latest.After(lastTick) || latest.After(now) {
@@ -373,7 +373,7 @@ func (m *Manager) spawn(ctx context.Context, params map[string]any, trigger, sch
 	if overlap != "all" && len(m.current) > 0 {
 		if overlap == "skip" {
 			m.opts.OverlapSkips(1)
-			m.opts.obs().RecordOverlapSkip(m.cfg.Name)
+			m.opts.obs().RecordOverlapSkip(m.cfg.Key())
 			return "", nil, fmt.Errorf("jobs: previous run still active (overlap: skip)")
 		}
 		// latest: cancel active runs, then proceed (review R2 semantics).
@@ -453,10 +453,10 @@ func (m *Manager) runOnce(ctx context.Context, jr *store.JobRun, triggerParams, 
 	jr.Status = store.JobRunning
 	jr.StartedAt = now
 	_ = m.st.UpdateJobRun(*jr)
-	m.opts.obs().RecordJobStart(m.cfg.Name, jr.TriggerType)
+	m.opts.obs().RecordJobStart(m.cfg.Key(), jr.TriggerType)
 	runCtx, span := m.opts.obs().Tracer().Start(ctx, "eventboat.job.run",
 		trace.WithAttributes(
-			attribute.String("eventboat.pipeline", m.cfg.Name),
+			attribute.String("eventboat.pipeline", m.cfg.Key()),
 			attribute.String("eventboat.run_id", jr.RunID),
 			attribute.String("eventboat.trigger", jr.TriggerType),
 		))
@@ -472,7 +472,7 @@ func (m *Manager) runOnce(ctx context.Context, jr *store.JobRun, triggerParams, 
 		if msg != "" {
 			span.RecordError(fmt.Errorf("%s", msg))
 		}
-		m.opts.obs().RecordJobEnd(m.cfg.Name, status, jr.EndedAt.Sub(jr.StartedAt),
+		m.opts.obs().RecordJobEnd(m.cfg.Key(), status, jr.EndedAt.Sub(jr.StartedAt),
 			jr.RowsRead, jr.Delivered, jr.DeadLettered)
 		if status == store.JobFailed || status == store.JobPartial {
 			m.fireHook(ctx, "failure", jr)

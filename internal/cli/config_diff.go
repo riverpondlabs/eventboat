@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/riverpondlabs/eventboat/internal/config"
+	"github.com/riverpondlabs/eventboat/internal/fsname"
 	"github.com/riverpondlabs/eventboat/internal/ops"
 	"github.com/riverpondlabs/eventboat/internal/verify"
 )
@@ -46,7 +47,7 @@ func cmdConfigDiff(args []string, jsonOut bool) int {
 			return 2
 		}
 		afterPath = rest[0]
-		beforePath = filepath.Join(*dataDir, "pipelines", *deployed+".yaml")
+		beforePath = filepath.Join(*dataDir, "pipelines", fsname.KeyBase(*deployed)+".yaml")
 	} else {
 		if len(rest) != 2 {
 			fmt.Fprintln(os.Stderr, "config diff: need two files, or a source file with --deployed NAME")
@@ -68,8 +69,8 @@ func cmdConfigDiff(args []string, jsonOut bool) int {
 	diff.Deployed = true
 	diff.Identical = bytes.Equal(beforeBytes, afterBytes)
 	out := configDiffOutput{
-		Pipeline:       after.Name,
-		BeforeName:     before.Name,
+		Pipeline:       after.Key(),
+		BeforeName:     before.Key(),
 		Before:         beforePath,
 		After:          afterPath,
 		DeploymentDiff: &diff,

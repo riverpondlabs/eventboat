@@ -152,7 +152,7 @@ func cmdReplay(args []string, jsonOut bool) int {
 
 	owner := newStoreOwner(runtimecfg.Storage{DataDir: *dataDir, Ephemeral: *ephemeral})
 	defer func() { _ = owner.Close() }()
-	st, err := owner.Open(pip.Config.Name)
+	st, err := owner.Open(pip.Config.Key())
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "replay: open store: %v\n", err)
 		return 2
@@ -248,7 +248,7 @@ func cmdReplay(args []string, jsonOut bool) int {
 	// Live replay: run the engine with REAL sinks, inject, wait for commit.
 	// A replay engine is a writer: take the cross-process store lease, or
 	// refuse while a daemon owns the pipeline (candidate 08).
-	lease, err := acquireRunLease(owner, "replay", pip.Config.Name)
+	lease, err := acquireRunLease(owner, "replay", pip.Config.Key())
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		return 1

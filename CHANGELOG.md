@@ -12,6 +12,18 @@ hygiene findings.
 
 ### Added
 
+- **Pipeline namespaces**: `metadata.namespace` (optional, same character
+  rules as `metadata.name`) qualifies the deployment identity as
+  `namespace/name`. The qualified key names the deployed file
+  (`<data-dir>/pipelines/team-a@orders.yaml`), the store database
+  (`stores/team-a@orders.db`) and the lease, and is the handle on the status
+  snapshot (`pipeline`, plus a `namespace` field), every pipeline-scoped admin
+  route (`POST /admin/pause/team-a/orders`), the MCP tools, `config diff
+  --deployed` and `run --config-dir` reload/prune. Two documents may share
+  `metadata.name` in different namespaces; they are independent pipelines.
+  Bare-name documents keep their historical key, file and store unchanged, so
+  adopting a namespace is opt-in (and starts a fresh store, since it is a new
+  identity). `cfg_namespace_invalid` reports bad values.
 - **Batch deploys (one release, all-or-nothing verification)**: `deploy`
   accepts `configs` — a `configs` array on `POST /admin/deploy` or the MCP
   `deploy` tool's `configs` field — and verifies every document (and the
