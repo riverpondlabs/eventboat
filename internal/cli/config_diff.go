@@ -33,7 +33,7 @@ type configDiffOutput struct {
 func cmdConfigDiff(args []string, jsonOut bool) int {
 	fs := flag.NewFlagSet("config diff", flag.ContinueOnError)
 	fs.SetOutput(os.Stderr)
-	deployed := fs.String("deployed", "", "compare the source file against this pipeline's deployed copy")
+	deployed := fs.String("deployed", "", "compare the source file against this pipeline's deployed copy (key: name or namespace/name)")
 	dataDir := fs.String("data-dir", "data", "data directory holding pipelines/ (with --deployed)")
 	if err := fs.Parse(args); err != nil {
 		return 2
