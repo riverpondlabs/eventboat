@@ -94,11 +94,18 @@ func Handler(svc *ops.Service, metricsHandler http.Handler, mcpHandler http.Hand
 	mux.HandleFunc("POST /admin/deploy", func(w http.ResponseWriter, r *http.Request) {
 		var in struct {
 			Config string `json:"config"`
+			DryRun bool   `json:"dry_run"`
 		}
 		if !body(w, r, &in) {
 			return
 		}
-		summary, err := svc.Deploy(r.Context(), in.Config)
+		var summary map[string]any
+		var err error
+		if in.DryRun {
+			summary, err = svc.DryRunDeploy(in.Config)
+		} else {
+			summary, err = svc.Deploy(r.Context(), in.Config)
+		}
 		if err != nil {
 			fail(w, http.StatusBadRequest, err)
 			return

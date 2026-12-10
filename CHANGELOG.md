@@ -12,6 +12,13 @@ hygiene findings.
 
 ### Added
 
+- **Deploy dry runs with a semantic diff**: `ops.DryRunDeploy`,
+  `POST /admin/deploy` with `"dry_run": true` and the MCP `deploy` tool's
+  `dry_run` verify and apply the execution policy, then report what would
+  change: nodes added/removed/changed, edges, `metadata.labels` and
+  constant keys, and pipeline-level areas (`run`, limits, telemetry, ...).
+  Nothing is written or restarted, and the diff never echoes config values
+  (a plugin block may contain substituted credentials).
 - **Examples in plugin schemas**: config structs accept an
   `examples=a|b` schema tag on scalar fields, and registrations accept
   `registry.WithExample(config)` for a minimal block. Registration validates

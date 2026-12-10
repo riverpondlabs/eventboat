@@ -120,11 +120,18 @@ func NewServer(svc *ops.Service, name, version string) *mcp.Server {
 	// --- write tools (all verify-first) ---
 
 	mcp.AddTool(server, &mcp.Tool{Name: "deploy",
-		Description: "Deploy a pipeline configuration (YAML text): verify first — a failing verify rejects the deploy with diagnostics — then drain any previous instance and start the new one."},
+		Description: "Deploy a pipeline configuration (YAML text): verify first — a failing verify rejects the deploy with diagnostics — then drain any previous instance and start the new one. dry_run=true returns the semantic diff (nodes, edges, labels, pipeline fields) without writing or restarting anything."},
 		func(ctx context.Context, req *mcp.CallToolRequest, in struct {
 			Config string `json:"config" jsonschema:"the full pipeline YAML text"`
+			DryRun bool   `json:"dry_run,omitempty" jsonschema:"report the diff without deploying"`
 		}) (*mcp.CallToolResult, any, error) {
-			summary, err := svc.Deploy(ctx, in.Config)
+			var summary map[string]any
+			var err error
+			if in.DryRun {
+				summary, err = svc.DryRunDeploy(in.Config)
+			} else {
+				summary, err = svc.Deploy(ctx, in.Config)
+			}
 			if err != nil {
 				return nil, nil, err
 			}

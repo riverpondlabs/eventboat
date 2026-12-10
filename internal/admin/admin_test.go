@@ -120,6 +120,22 @@ func TestAdminRESTSurface(t *testing.T) {
 	}
 	get("/admin/status.json?labelSelector=bad%20key", http.StatusBadRequest)
 
+	// A dry run reports the semantic diff and touches nothing: the deployed
+	// instance keeps its generation and its old label.
+	changed := strings.Replace(tinyPipeline, "env: test", "env: prod", 1)
+	dryBody, _ := json.Marshal(map[string]any{"config": changed, "dry_run": true})
+	out := post("/admin/deploy", string(dryBody), http.StatusOK)
+	if !strings.Contains(out, `"changed":true`) || !strings.Contains(out, `"env"`) || !strings.Contains(out, `"deployed":true`) {
+		t.Fatalf("dry-run summary missing the diff: %s", out)
+	}
+	after := get("/admin/status.json", 200)
+	if !strings.Contains(after, `"generation":1`) || !strings.Contains(after, `"env":"test"`) {
+		t.Fatalf("dry run mutated the deployment: %s", after)
+	}
+	if out := post("/admin/deploy", `{"config":"kind: Pipeline\n","dry_run":true}`, http.StatusBadRequest); !strings.Contains(out, "dry run rejected") {
+		t.Fatalf("bad dry-run diagnostics: %s", out)
+	}
+
 	// Catalog and the UI are served.
 	if cat := get("/admin/catalog.json", 200); !strings.Contains(cat, `"sources"`) {
 		t.Fatalf("catalog broken: %.200s", cat)

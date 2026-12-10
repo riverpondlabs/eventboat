@@ -132,7 +132,7 @@ mandatory token. JSON request bodies are capped at 8 MiB
 | GET | `/admin/tail/{node}?n=` | recent sampled deliveries for one node |
 | GET | `/admin/dlq/{pipeline}?since=&where=` | dead-letter query (`since` duration, `where` CEL predicate over `{payload, meta}` compiled with the pipeline's constants); response is **redacted** |
 | GET | `/admin/catalog.json` | the plugin catalog with versions and schemas |
-| POST | `/admin/deploy` | body `{"config": <yaml>}`; verify-first, deploy rejected on any verify error |
+| POST | `/admin/deploy` | body `{"config": <yaml>, "dry_run": bool}`; verify-first, deploy rejected on any verify error; `dry_run` returns the semantic diff (nodes, edges, labels, pipeline fields) without writing or restarting |
 | POST | `/admin/trigger/{pipeline}` | body `{"parameters": {...}, "wait": bool}`; fires a job run |
 | POST | `/admin/replay` | body `{"pipeline", "ids", "at"}`; re-injects dead letters |
 | POST | `/admin/drain/{pipeline}` | stop sources, wait for in-flight commit; stays deployed |
@@ -159,7 +159,10 @@ The same operations exist as **16 MCP tools** (`internal/mcpserver`):
 over stdio (`eventboat mcp --stdio`) or HTTP (`--http`). `verify` returns the
 same composition the CLI runs (candidate 05: one diagnostic sequence, one
 strict verdict), and `explain` accepts `at` — the entry node behaves
-identically on CLI, MCP and Admin.
+identically on CLI, MCP and Admin. `deploy` also accepts `dry_run`: the
+returned diff names nodes/edges added, removed or changed, label and
+constant keys, and the pipeline areas that differ — never config values,
+which may carry substituted credentials.
 
 Every deployed instance carries a deployment identity in the status snapshot:
 `config_hash` is the SHA-256 of the submitted YAML bytes (before env/secret
