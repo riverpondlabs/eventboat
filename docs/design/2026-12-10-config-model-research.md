@@ -2,7 +2,7 @@
 
 | 状态 Status | 日期 Date | 关联 Links |
 |---|---|---|
-| Research — W0–W1 implemented, W2–W3 pending | 2026-12-10 | [v1.1 P0 实施计划](2026-12-10-config-model-v1.1-p0-plan.md) · [redesign-v3 §5](../../redesign-v3.md) · [Configuration & diagnostics](../developer/04-config-pipeline.md) · [competitor-research.md](../../competitor-research.md) |
+| Research — P0–P2 shipped; deferrals recorded | 2026-12-10 | [v1.1 P0 实施计划](2026-12-10-config-model-v1.1-p0-plan.md) · [P1/P2 状态与决策](2026-12-10-config-model-p1-p2-status.md) · [redesign-v3 §5](../../redesign-v3.md) · [Configuration & diagnostics](../developer/04-config-pipeline.md) · [competitor-research.md](../../competitor-research.md) |
 
 本文回答一个问题：**Eventboat 的配置模型有没有更优的设计？** 方法是对 2026 年
 主流采集/管道代理的配置做一次横向调研，再用 Eventboat 的硬约束（轻量、单二进制、
@@ -839,7 +839,8 @@ locations；部分 lint 的诊断行号是 `0`（如 `lint_constant_unused` 指�
 
 G12 是流程要求而非功能项：每个 P0 能力至少附一个 example 和一个 negative test，
 随对应阶段一起验收。六项 P0 的文件级拆分、提交顺序与待拍板决策见
-[v1.1 P0 实施计划](2026-12-10-config-model-v1.1-p0-plan.md)。
+[v1.1 P0 实施计划](2026-12-10-config-model-v1.1-p0-plan.md)；P1/P2 每一项的提交
+或不做裁决见 [P1/P2 状态与决策](2026-12-10-config-model-p1-p2-status.md)。
 
 ### 9.4 对结论的影响
 

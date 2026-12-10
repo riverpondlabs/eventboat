@@ -1,0 +1,97 @@
+# v1.1 配置模型 P1/P2 实施状态与决策记录
+
+| 状态 Status | 日期 Date | 关联 Links |
+|---|---|---|
+| Implemented — P1/P2 已交付项与不做清单 | 2026-12-10 | [配置模型调研](2026-12-10-config-model-research.md) · [v1.1 P0 实施计划](2026-12-10-config-model-v1.1-p0-plan.md) · [Configuration & diagnostics](../developer/04-config-pipeline.md) · [Kubernetes deployment](../k8s.md) |
+
+本文收口调研文档 §9.3 的 P1 与 P2：逐项记录**已交付**的能力及其提交、
+**明确不做或延后**的项与理由、以及少数**残留**项。调研文档的“不做则明确写入
+不做清单”在这里兑现——路线图上的每一项，要么有提交，要么有裁决。
+
+---
+
+## 1. 结论
+
+P0（W0–W3）之后，P1 与 P2 的**全部语法层、诊断层与单机运维层**能力已经落地，
+没有留下“半实现”的配置语义：新增字段都向后兼容，老配置行为不变。P2 中
+**只有多租户命名空间、按错误类重试、外部死信路由、CRD/OpAMP 四项没有做**，
+它们是同一类东西——**车队/多租户的前提**，而不是单机日志采集的缺口。调研文档
+§9.4 的判断继续成立：差距在工程化，不在范式；这四项的推迟不改变结论。
+
+---
+
+## 2. 已交付
+
+### 2.1 P1 — 诊断、生命周期、信任、时区
+
+| 能力 | 缺口 | 提交 |
+|---|---|---|
+| 诊断 JSON Pointer `path`、列号与 related 位置；`run.timezone`（IANA，默认 UTC，verify 校验） | G11、G6 | `163ba14` |
+| 只读密钥引用 `${secret:env:NAME}` / `${secret:file:/path}`，无效即报错；诊断与 `config show` 按值脱敏 | P1 secrets | `c78af18` |
+| `PipelineStatus` 暴露 `config_hash` / `generation` / `deployed_at`；显式 `remove` 删除部署与回滚副本、保留 store | G2 | `ca828cd` |
+| 变更部署保留上一版为已验证的回滚目标；`POST /admin/rollback/{pipeline}` 与 MCP `rollback` | G2 | `2fde80c` |
+| 部署期执行策略：`plugins.allow_exec` / `plugins.allowed_commands` 拒绝 `grpc:` 进程插件 | G3 | `bf6bd89` |
+| SIGHUP 目录 reload 的 opt-in `--prune`（默认保留，掉出目录的管道不隐式删除） | G2 | `2523099` |
+| cron 时区前缀弃用告警 + `eventboat config migrate` | G6 迁移 | `f5678a7` |
+
+`config diff`（见 2.2）同时补上了 G2 里“状态可比较”的一半：部署副本与源文件
+的漂移不再只能靠重启发现。
+
+### 2.2 P2 — 车队协作、投递深度、配置作为数据
+
+| 能力 | 缺口 | 提交 |
+|---|---|---|
+| `metadata.labels`（校验键/值、确定性排序诊断）+ `/admin/status.json?labelSelector=` 与 MCP `status` 选择器（`key=value` / `key!=value` / `key` / `!key`） | G4 | `0a2b431` |
+| 插件级 `description` / `examples`；`plugin catalog` 输出摘要；`eventboat plugin docs` 生成 `docs/plugin-reference.md` | G5 | `0c8d7d6` |
+| 插件 schema 内嵌经校验的 `examples`；字段级 `examples=` schema tag；golden schema 同步 | G9 | `7f0778c` |
+| 部署 dry run：不落盘地 verify + 拓扑/边/key 的语义 diff，`deploy` 增加 `dry_run`（REST 与 MCP） | G8 | `06de354` |
+| `eventboat config diff`：两个文件，或 `--deployed NAME --data-dir DIR`；输出 `changed` / `identical` 与结构差异 | G8 | `7ba7327` |
+| 投递 `max_interval_ms` 与 `jitter: none\|full`（全抖动，0..cap）；混合 sink 批次取上界的规则写入文档与 `explain` | G7 | `ba4edc3` |
+| `--config-dir` / `mcp` 的 `--recursive`：按团队子目录组织管道，隐藏目录跳过，name 仍全局唯一 | G4 | `e341ae2` |
+
+### 2.3 验收
+
+每个提交在推送前都跑过：`go test ./... -count=1`、受影响包的 `-race`、
+`go vet ./...`、`go mod tidy -diff`、`git diff --check`、schema golden 再生成
+无差异、`sitegen` 链接检查；CLI 帮助快照在用法变更后用 `-update` 重新生成。
+新增测试覆盖每条能力，包括选择器解析、dry-run 的新建/变更/仅边差异、
+`config diff` 的退出码、抖动上下界与递归 reload 的隐藏目录跳过。
+
+---
+
+## 3. 决策记录：不做或延后
+
+| 项 | 裁决 | 理由 | 重新评估的前置 |
+|---|---|---|---|
+| **`metadata.namespace`**（G4 剩余） | 延后 | store、spool、死信、作业历史全部按 `metadata.name` 扁平化（`<dataDir>/pipelines/<name>.yaml`、SQLite key）。加 namespace 不是加一个字段，而是**存储键迁移 + 全链路限定身份**（Admin 路由、MCP 工具、CLI、状态选择器、回滚副本）。labels + 递归目录已覆盖“按团队组织、按标签批量运维”的实际需求 | 出现“两套环境共用一个 data-dir”或多租户提交配置的真实场景；届时需要 store schema 版本号与一次性迁移 |
+| **`delivery.retry_on`**（G7 剩余） | 延后 | 按错误类重试要求 sink 插件把失败归类（HTTP 状态、连接错误、序列化错误），而插件 ABI 目前只返回 `error` 字符串。加分类字段是**协议变更**，会让外部 gRPC 插件在旧版本上静默退化为“全部重试” | 插件 ABI 升版时一并设计错误类枚举；内置 HTTP 系 sink 可先只在引擎内识别 `*url.Error`/状态码，但不在配置层暴露伪分类 |
+| **`dlq.sink`**（G7 剩余） | 不做 | 引擎级死信是 Eventboat 的一致性锚点：`replay --dlq`、作业历史、store 内的死信计数都依赖它。外置死信需要第二条投递路径、独立的背压与顺序语义，还要解决 replay 来源标记；收益是把死信“再送一次”，代价是两套终态。`retention` + `replay` 已覆盖单机场景 | 只有在死信必须离开实例（合规留存、跨系统告警）时才设计；届时优先做“死信导出”而不是替换引擎 DLQ |
+| **CRD / Operator**（P2 尾项） | 不做 | [k8s.md](../k8s.md) 已记录 M4 裁决 R14：二进制自己完成 verify-first reload、状态暴露与崩溃恢复，Operator 会把同一套协调逻辑再实现一遍。CRD 若没有控制器只是“另一种 YAML 存储”，还会引入 `status` 子资源与 RBAC 的双维护 | 出现多集群 GitOps 车队的明确需求；届时 CRD 从 `internal/schema` 同源生成，控制器只调用现有 `/admin/deploy` |
+| **OpAMP** | 不做 | 它是车队管理协议（远程配置下发、健康上报），单机与单 Deployment 形态没有消费者；Eventboat 的远程面已经是 Admin/MCP + SIGHUP | 与 CRD 同期评估，且必须先有 namespace 身份，否则远程配置无法定位管道 |
+| **`config fmt`** | 不做（保持） | 调研 §7.6 的结论：收益是 diff 噪音，成本是格式化器要理解注释与 anchors；`config show` 输出的是规范化视图而不是改写源文件 | 若开始承接外部生成的、格式不可控的配置再看 |
+| **`include:`** | 不做（保持） | 会让行号、管道身份与 LSP 单文档模型复杂化；overlay 已覆盖“复用 + 环境差异”，且合并发生在解析后，语义可解释 | 不计划重新评估 |
+
+---
+
+## 4. 残留项
+
+两项 P1/P2 清单内的能力尚未做，都不改变配置语义，记录在此避免遗忘：
+
+1. **`last_reload_error`**（G2 的一半）。SIGHUP reload 失败目前只写日志，
+   `PipelineStatus` 不携带“上次 reload 失败原因”。需要 reloader → Service 的
+   错误通道按文件名映射到管道，并明确“失败是否清空旧状态”。与 `config_hash`
+   配合后，Agent 才能回答“为什么这版没生效”。
+2. **多管道原子部署**。SIGHUP 逐文件部署，一个坏文件不阻塞其他文件（这是刻意
+   的可用性选择）；但“全有或全无”的发布语义还没有 API。`deploy --dry-run`
+   已让调用方可以先检查整批，原子提交仍需一个批量入口与失败回滚策略。
+
+---
+
+## 5. 与调研文档的关系
+
+- 调研文档 §9.2 的 12 个缺口中，G1、G2（除 `last_reload_error`）、G3、G6、
+  G9、G10、G11 关闭；G5、G8 关闭；G4、G7 部分关闭（见 §3）。
+- §9.3 的 P1/P2 优先级表**仍然有效**，本文件只是把每一项落到提交或裁决上；
+  P0 的完成状态见 [v1.1 P0 实施计划](2026-12-10-config-model-v1.1-p0-plan.md)。
+- 若未来重启车队路线，顺序应是 **namespace → CRD/控制器 → OpAMP**：没有限定
+  身份，后两者都无法定位管道。

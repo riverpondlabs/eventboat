@@ -2,7 +2,7 @@
 
 | 状态 Status | 日期 Date | 关联 Links |
 |---|---|---|
-| Implemented — W0–W3 | 2026-12-10 | [配置模型调研](2026-12-10-config-model-research.md) · [Configuration & diagnostics](../developer/04-config-pipeline.md) · [redesign-v3 §5](../../redesign-v3.md) |
+| Implemented — W0–W3 | 2026-12-10 | [配置模型调研](2026-12-10-config-model-research.md) · [P1/P2 状态与决策](2026-12-10-config-model-p1-p2-status.md) · [Configuration & diagnostics](../developer/04-config-pipeline.md) · [redesign-v3 §5](../../redesign-v3.md) |
 
 本文把调研文档 §9.3 的六项 P0 拆成可执行的工作包：每项给出改动面、步骤、测试、
 验收和风险。范围只含 P0；P1/P2（secrets、reload 生命周期、信任边界、时区、
