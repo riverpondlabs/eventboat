@@ -751,6 +751,20 @@ func (s *Service) Stop() {
 // failed pipeline is not a reason to restart the process.
 func (s *Service) Ready() bool { return !s.stopped.Load() }
 
+// Names lists deployed pipeline names in sorted order. It is the lightweight
+// membership read (prune/reconcile) that does not touch rate windows or
+// engine metrics the way Status does.
+func (s *Service) Names() []string {
+	s.mu.Lock()
+	out := make([]string, 0, len(s.pipelines))
+	for name := range s.pipelines {
+		out = append(out, name)
+	}
+	s.mu.Unlock()
+	sort.Strings(out)
+	return out
+}
+
 // Status snapshots every deployed pipeline (rates are deltas over the last
 // snapshot window).
 type PipelineStatus struct {

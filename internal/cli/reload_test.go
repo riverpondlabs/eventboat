@@ -10,6 +10,75 @@ import (
 	"github.com/riverpondlabs/eventboat/internal/store"
 )
 
+func reloadPipeline(name string) string {
+	return `
+apiVersion: eventboat/v1
+kind: Pipeline
+metadata: { name: ` + name + ` }
+sources:
+  in:
+    decoder: json
+    file: { path: ` + name + `.jsonl }
+sinks:
+  out:
+    depends_on: [in]
+    debug: {}
+`
+}
+
+// Prune is opt-in and conservative: a missing file removes the pipeline, but
+// one unreadable or unnamed document suppresses all pruning for that reload —
+// a transiently incomplete mount must not undeploy the directory.
+func TestReloadDirPrune(t *testing.T) {
+	reg, err := commandRegistry()
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir, dataDir := t.TempDir(), t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "a.yaml"), []byte(reloadPipeline("prune-a")), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	bPath := filepath.Join(dir, "b.yaml")
+	if err := os.WriteFile(bPath, []byte(reloadPipeline("prune-b")), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	owner := store.NewMemoryOwner()
+	t.Cleanup(func() { _ = owner.Close() })
+	svc := ops.New(ops.Options{DataDir: dataDir, Reg: reg, Stores: owner})
+	t.Cleanup(svc.Stop)
+	ctx := context.Background()
+
+	if n, removed, err := reloadDir(ctx, svc, dir, dataDir, false); err != nil || n != 2 || removed != 0 {
+		t.Fatalf("initial reload = %d deployed, %d removed, %v; want 2, 0, nil", n, removed, err)
+	}
+	if err := os.Remove(bPath); err != nil {
+		t.Fatal(err)
+	}
+	brokenPath := filepath.Join(dir, "broken.yaml")
+	if err := os.WriteFile(brokenPath, []byte("apiVersion: [\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, removed, err := reloadDir(ctx, svc, dir, dataDir, true); err == nil || removed != 0 {
+		t.Fatalf("prune with a broken file = %d removed, %v; want 0 and the parse error", removed, err)
+	}
+	if len(svc.Names()) != 2 {
+		t.Fatalf("broken file pruned a pipeline: %v", svc.Names())
+	}
+	if err := os.Remove(brokenPath); err != nil {
+		t.Fatal(err)
+	}
+	if _, removed, err := reloadDir(ctx, svc, dir, dataDir, true); err != nil || removed != 1 {
+		t.Fatalf("prune = %d removed, %v; want 1, nil", removed, err)
+	}
+	names := svc.Names()
+	if len(names) != 1 || names[0] != "prune-a" {
+		t.Fatalf("names after prune = %v, want [prune-a]", names)
+	}
+	if _, err := os.Stat(filepath.Join(dataDir, "pipelines", "prune-b.yaml")); !os.IsNotExist(err) {
+		t.Fatalf("pruned deployed file still exists: %v", err)
+	}
+}
+
 // Rethink follow-up 2026-09-24 (supplement D): the SIGHUP reload deploys the
 // new or changed files only — an unchanged file is skipped, so a reload is
 // not a drain-and-swap of everything.
@@ -46,10 +115,10 @@ sinks:
 	t.Cleanup(svc.Stop)
 	ctx := context.Background()
 
-	if n, err := reloadDir(ctx, svc, dir, dataDir); err != nil || n != 1 {
+	if n, _, err := reloadDir(ctx, svc, dir, dataDir, false); err != nil || n != 1 {
 		t.Fatalf("first reload = %d, %v; want 1, nil", n, err)
 	}
-	if n, err := reloadDir(ctx, svc, dir, dataDir); err != nil || n != 0 {
+	if n, _, err := reloadDir(ctx, svc, dir, dataDir, false); err != nil || n != 0 {
 		t.Fatalf("unchanged reload = %d, %v; want 0, nil", n, err)
 	}
 
@@ -67,7 +136,7 @@ sinks:
     depends_on: [in]
     debug: {}
 `)
-	if n, err := reloadDir(ctx, svc, dir, dataDir); err != nil || n != 1 {
+	if n, _, err := reloadDir(ctx, svc, dir, dataDir, false); err != nil || n != 1 {
 		t.Fatalf("changed reload = %d, %v; want 1, nil", n, err)
 	}
 
@@ -79,7 +148,7 @@ sources: {}
 sinks:
   out: { depends_on: [in], debug: {} }
 `)
-	if n, err := reloadDir(ctx, svc, dir, dataDir); err == nil {
+	if n, _, err := reloadDir(ctx, svc, dir, dataDir, false); err == nil {
 		t.Fatalf("broken reload = %d, nil; want the verify error", n)
 	}
 }

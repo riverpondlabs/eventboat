@@ -171,10 +171,11 @@ response and event, so an agent can tell a no-op redeploy from a changed one
 without comparing files. Each changed deploy copies the previous document to
 `<dataDir>/pipelines/<name>.yaml.previous` before replacing it; `rollback`
 verifies and redeploys that copy (the displaced current document becomes the
-next rollback target, so repeated calls toggle). SIGHUP reload still deploys
-only changed files and never prunes: removal is the explicit `remove`
-operation, which deletes the deployed and rollback copies while retaining the
-pipeline's store.
+next rollback target, so repeated calls toggle). SIGHUP reload deploys only
+changed files; pruning is opt-in (`eventboat run --config-dir ... --prune`),
+and one unreadable or unnamed document suppresses it for that reload. Without
+it, removal is the explicit `remove` operation, which deletes the deployed
+and rollback copies while retaining the pipeline's store.
 
 ## Log tailing
 

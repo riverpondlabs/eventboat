@@ -29,9 +29,10 @@ hygiene findings.
   while retaining its store. Each changed deploy saves its predecessor, and
   `ops.Rollback`, `POST /admin/rollback/{pipeline}` and the MCP `rollback`
   tool verify and restore it; repeated calls toggle the two versions.
-  SIGHUP reload still deploys changed files only and never prunes, so removal
-  from a mounted directory is an explicit reconcile step rather than an
-  accidental undeploy when a mount blips.
+  SIGHUP reload still deploys changed files only by default; `--prune`
+  makes the directory authoritative and reconciles removals, while one
+  unreadable or unnamed document suppresses pruning for that reload so a
+  transiently incomplete mount cannot undeploy the fleet.
 - **Read-only secret references**: `${secret:env:NAME}` and
   `${secret:file:/path}` resolve credentials during the env pass, without a
   command form or defaults. Relative file paths resolve against the config

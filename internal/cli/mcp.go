@@ -193,16 +193,21 @@ func deployDir(ctx context.Context, svc *ops.Service, dir string) error {
 // reloadDir is the SIGHUP path (docs/k8s.md): it re-scans the directory and
 // deploys the new or changed pipeline files, skipping any file whose bytes
 // already match the deployed copy at <dataDir>/pipelines/<name>.yaml — a
-// reload is not a drain-and-swap of everything. Removals are not reconciled
-// (a pipeline dropped from the directory stays deployed until a restart;
-// documented). One bad file does not abort the others: the rest are
-// attempted and the first error is returned with the deployed count.
-func reloadDir(ctx context.Context, svc *ops.Service, dir, dataDir string) (int, error) {
+// reload is not a drain-and-swap of everything. Removals are reconciled only
+// with prune=true, and only when every YAML file was read and parsed: a
+// transiently unreadable mount or a broken document must not be mistaken for
+// an intentional deletion. With prune, the directory is authoritative — a
+// pipeline deployed only through Admin/MCP is removed too. One bad file does
+// not abort the others: the rest are attempted and the first error is
+// returned with the deployed and removed counts.
+func reloadDir(ctx context.Context, svc *ops.Service, dir, dataDir string, prune bool) (deployed, removed int, err error) {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
-		return 0, err
+		return 0, 0, err
 	}
-	deployed, firstErr := 0, error(nil)
+	desired := map[string]bool{}
+	complete := true
+	firstErr := error(nil)
 	keep := func(err error) {
 		if firstErr == nil {
 			firstErr = err
@@ -220,10 +225,17 @@ func reloadDir(ctx context.Context, svc *ops.Service, dir, dataDir string) (int,
 		path := filepath.Join(dir, e.Name())
 		content, err := os.ReadFile(path)
 		if err != nil {
+			complete = false
 			keep(err)
 			continue
 		}
-		if lr := config.LoadBytes(e.Name(), content); lr.Pipeline != nil && lr.Pipeline.Name != "" {
+		lr := config.LoadBytes(e.Name(), content)
+		if lr.Pipeline == nil || lr.Pipeline.Name == "" {
+			// Without a name we cannot tell which deployed pipeline this
+			// file owns, so a later prune would be unsafe.
+			complete = false
+		} else {
+			desired[lr.Pipeline.Name] = true
 			if prev, err := os.ReadFile(filepath.Join(dataDir, "pipelines", lr.Pipeline.Name+".yaml")); err == nil && bytes.Equal(prev, content) {
 				continue // unchanged
 			}
@@ -234,7 +246,19 @@ func reloadDir(ctx context.Context, svc *ops.Service, dir, dataDir string) (int,
 		}
 		deployed++
 	}
-	return deployed, firstErr
+	if prune && complete {
+		for _, name := range svc.Names() {
+			if desired[name] {
+				continue
+			}
+			if err := svc.Remove(name); err != nil {
+				keep(fmt.Errorf("remove %s: %w", name, err))
+				continue
+			}
+			removed++
+		}
+	}
+	return deployed, removed, firstErr
 }
 
 // cmdRunDir runs a config directory: continuous pipelines under engines,
@@ -242,6 +266,7 @@ func reloadDir(ctx context.Context, svc *ops.Service, dir, dataDir string) (int,
 func cmdRunDir(args []string, jsonOut bool) int {
 	fs := flag.NewFlagSet("run-dir", flag.ContinueOnError)
 	configDir := fs.String("config-dir", "", "directory of pipeline YAML files")
+	prune := fs.Bool("prune", false, "on SIGHUP, remove deployed pipelines no longer declared in --config-dir")
 	runtimeFile := fs.String("runtime", "", "Runtime configuration file")
 	dataDir := fs.String("data-dir", "", "override storage.data_dir")
 	ephemeral := fs.Bool("ephemeral", false, "in-memory stores")
@@ -294,8 +319,9 @@ func cmdRunDir(args []string, jsonOut bool) int {
 	defer svc.Stop()
 
 	// SIGHUP reload (docs/k8s.md): re-scan the directory and deploy the new
-	// or changed files (removals need a restart). Unix-only — Windows cannot
-	// deliver SIGHUP, so the handler is dormant there.
+	// or changed files; --prune also removes pipelines the directory no
+	// longer declares. Unix-only — Windows cannot deliver SIGHUP, so the
+	// handler is dormant there.
 	hup := make(chan os.Signal, 1)
 	signal.Notify(hup, syscall.SIGHUP)
 	defer signal.Stop(hup)
@@ -305,11 +331,11 @@ func cmdRunDir(args []string, jsonOut bool) int {
 			case <-ctx.Done():
 				return
 			case <-hup:
-				n, err := reloadDir(ctx, svc, *configDir, rt.Storage.DataDir)
+				n, removed, err := reloadDir(ctx, svc, *configDir, rt.Storage.DataDir, *prune)
 				if err != nil {
 					fmt.Fprintf(os.Stderr, "run: reload: %v\n", err)
 				}
-				fmt.Printf("eventboat: reloaded %d pipeline(s) from %s\n", n, *configDir)
+				fmt.Printf("eventboat: reloaded %d pipeline(s), removed %d, from %s\n", n, removed, *configDir)
 			}
 		}
 	}()

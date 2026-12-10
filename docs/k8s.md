@@ -26,8 +26,9 @@ ready manifest. The essentials:
   re-scans the directory and deploys the new or changed files; a file whose
   bytes match the deployed copy is skipped). A changed deploy keeps the
   previous document, so `POST /admin/rollback/{pipeline}` (or MCP
-  `rollback`) verifies and restores it if a rollout is bad. SIGHUP never
-  prunes, so a pipeline removed from the ConfigMap is explicitly undeployed
+  `rollback`) verifies and restores it if a rollout is bad. SIGHUP does not
+  prune by default, so either start the daemon with `--prune` (the mounted
+  directory becomes authoritative) or undeploy a removed pipeline explicitly
   with `POST /admin/remove/{pipeline}` (or the MCP `remove` tool), which also
   deletes the deployed and rollback copies while retaining the pipeline's
   store; otherwise restart the pod (`kubectl rollout restart`). Sources
