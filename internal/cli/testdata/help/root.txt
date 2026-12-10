@@ -1,6 +1,7 @@
 eventboat — agent-native event router
 
 commands:
+  config     configuration utilities: merge a base pipeline with ordered overlays
   explain    deterministic walkthrough: symbolic, message-level with real CEL/Starlark, or --topology DAG render
   jobs       job run history: list or show (counts, parameters, dead letters)
   lsp        language server over stdio: verify diagnostics, completion and hover for pipeline YAML

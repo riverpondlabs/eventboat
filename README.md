@@ -137,6 +137,11 @@ and inspect.
   pipeline document schema (plugin fields in `$defs`); `eventboat plugin
   schema --all --dir schemas/` exports the per-plugin bundle. Both are
   generated from the same registry schemas, for editors and agents.
+- **Base + overlays:** `eventboat config merge base.yaml overlays/prod.yaml`
+  combines one environment-neutral pipeline with ordered overlays (map deep
+  merge, list replacement, `<<remove>>`); `verify`, `run` and `explain` accept
+  a repeatable `--overlay`. Diagnostics point at the base or overlay file
+  that introduced the field.
 
 **Extension ladder**
 
@@ -268,6 +273,8 @@ eventboat mcp --stdio          # MCP over stdio — point your agent host here
 eventboat mcp --http           # MCP + Admin REST + SSE + read-only UI
 eventboat lsp                  # language server over stdio
 eventboat schema --with-plugins # whole-document JSON Schema (editors/agents)
+eventboat config merge base.yaml overlays/prod.yaml --out prod.yaml  # base + overlay
+eventboat verify --config base.yaml --overlay overlays/prod.yaml    # same merge, no file
 eventboat plugin catalog       # everything registered, with versions
 eventboat plugin schema --all --dir schemas/
 ```
@@ -332,7 +339,7 @@ mount points; a ready Deployment manifest is in
 ```
 eventboat.go           RunCLI — library entry point for custom builds
 cmd/eventboat/         the shipped binary (thin main over internal/cli)
-internal/cli/          CLI verbs: verify / test / run / trigger / jobs / explain / replay / repl / lsp / plugin / mcp
+internal/cli/          CLI verbs: verify / test / run / trigger / jobs / explain / replay / repl / lsp / schema / config / plugin / mcp
 internal/config/      typed config, strict loader, ${...} substitution, codecs: declarations
 internal/ir/          static IR: DAG, compiled CEL/Starlark/CESQL, topology, lint
 internal/lang/        celhost / cesqlhost / starhost (the language sandboxes)

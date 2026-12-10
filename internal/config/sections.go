@@ -26,14 +26,14 @@ func parseSection(file string, raw map[string]any, sectionKey string, section Se
 	nodesRaw, ok := sectionRaw.(map[string]any)
 	if !ok {
 		res.Diagnostics = append(res.Diagnostics, Diagnostic{
-			Severity: "error", Code: "cfg_section_type", File: file, Line: lines.line(sectionKey),
+			Severity: "error", Code: "cfg_section_type", File: lines.file(sectionKey), Line: lines.line(sectionKey),
 			Message: fmt.Sprintf("section %q must be a mapping of node name to node config", sectionKey), Hint: "",
 		})
 		return
 	}
 	if len(nodesRaw) == 0 {
 		res.Diagnostics = append(res.Diagnostics, Diagnostic{
-			Severity: "error", Code: "cfg_empty_section", File: file, Line: lines.line(sectionKey),
+			Severity: "error", Code: "cfg_empty_section", File: lines.file(sectionKey), Line: lines.line(sectionKey),
 			Message: fmt.Sprintf("section %q must not be empty", sectionKey), Hint: "",
 		})
 		return
@@ -56,13 +56,13 @@ func parseSection(file string, raw map[string]any, sectionKey string, section Se
 		if !present {
 			continue
 		}
-		node := parseNode(file, name, section, nodeRaw, lines.line(sectionKey, name), lines.line(sectionKey, name), res)
+		node := parseNode(name, section, nodeRaw, lines, sectionKey, res)
 		if node == nil {
 			continue
 		}
 		if _, dup := target[name]; dup {
 			res.Diagnostics = append(res.Diagnostics, Diagnostic{
-				Severity: "error", Code: "topo_dup_name", File: file, Line: lines.line(sectionKey, name),
+				Severity: "error", Code: "topo_dup_name", File: lines.file(sectionKey, name), Line: lines.line(sectionKey, name),
 				Message: fmt.Sprintf("duplicate node name %q in section %q", name, sectionKey), Hint: "",
 			})
 			continue
@@ -72,8 +72,10 @@ func parseSection(file string, raw map[string]any, sectionKey string, section Se
 	}
 }
 
-func parseNode(file, name string, section Section, nodeRaw any, line, pluginLine int, res *Result) *Node {
-	n := &Node{Name: name, Section: section, Line: line, PluginLine: pluginLine, Workers: 0}
+func parseNode(name string, section Section, nodeRaw any, lines *lineIndex, sectionKey string, res *Result) *Node {
+	file := lines.file(sectionKey, name)
+	line := lines.line(sectionKey, name)
+	n := &Node{Name: name, Section: section, File: file, Line: line, PluginFile: file, PluginLine: line, Workers: 0}
 	m, ok := nodeRaw.(map[string]any)
 	if !ok {
 		res.Diagnostics = append(res.Diagnostics, Diagnostic{
@@ -148,7 +150,8 @@ func parseNode(file, name string, section Section, nodeRaw any, line, pluginLine
 			return nil
 		}
 		n.Plugin = pluginKeys[0]
-		n.PluginLine = pluginLine
+		n.PluginFile = lines.file(sectionKey, name, pluginKeys[0])
+		n.PluginLine = lines.line(sectionKey, name, pluginKeys[0])
 		if section == SectionTransform {
 			// Transform plugin blocks are not forced to mappings: the script
 			// plugin's block is the Starlark source text itself. The plugin's

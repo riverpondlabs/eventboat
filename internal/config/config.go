@@ -176,7 +176,8 @@ type HookSink struct {
 type Node struct {
 	Name    string
 	Section Section
-	Line    int // line of the node's key
+	File    string // source file of the node's key (base or overlay)
+	Line    int    // line of the node's key
 
 	DependsOn []Edge // incoming edges (empty for sources)
 	Decoder   string // sources; "" means json
@@ -192,6 +193,7 @@ type Node struct {
 	// script plugin's config is the Starlark source text).
 	Plugin       string
 	PluginConfig any
+	PluginFile   string // source file of the plugin block key
 	PluginLine   int
 
 	// Grpc marks the node as an out-of-process plugin (redesign-v3.md §6.5,

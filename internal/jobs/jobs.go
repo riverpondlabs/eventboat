@@ -29,8 +29,12 @@ import (
 
 // Options tunes the jobs manager.
 type Options struct {
-	Clock         func() time.Time
-	NewRunID      func() string
+	Clock    func() time.Time
+	NewRunID func() string
+	// Load re-reads the pipeline for a run. Nil means verify.LoadFile(file);
+	// a base+overlay deployment supplies the merged loader so a per-run
+	// reload sees the same effective document the manager was verified with.
+	Load          func() *config.Result
 	EngineOptions engine.Options // base; limits are applied per pipeline
 	// CatchupTicksSkipped / OverlapSkips count admission decisions (surfaced
 	// as OTel counters in M2 step 5). CatchupTicksSkipped counts one skipped
@@ -483,6 +487,9 @@ func (m *Manager) runOnce(ctx context.Context, jr *store.JobRun, triggerParams, 
 	// into a clean tree; nothing leaks between runs). The two-stage verify
 	// form (candidate 05): load → substitute parameters → build.
 	lr := verify.LoadFile(m.file)
+	if m.opts.Load != nil {
+		lr = m.opts.Load()
+	}
 	if lr.Diagnostics.HasErrors() {
 		fail(store.JobFailed, "run: reload config: "+lr.Diagnostics.FirstErrorText())
 		return

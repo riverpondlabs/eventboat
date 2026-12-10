@@ -12,6 +12,21 @@ hygiene findings.
 
 ### Added
 
+- **Base + overlay configuration and `eventboat config merge`**: one
+  environment-neutral pipeline can now be combined with ordered overlays
+  instead of copied per environment. `internal/overlay` merges YAML node
+  trees — maps deeply, scalars by replacement, lists wholesale, and the
+  literal `<<remove>>` deletes a map key; `null` stays a value. The merge
+  clones its inputs and records every result node's source file and line.
+  `eventboat config merge base.yaml prod.yaml [--out FILE]` prints the
+  semantic document without substitution; `verify`, `run` and `explain` take
+  a repeatable `--overlay`, applied in order, and reject it with
+  `--config-dir`. Loader diagnostics become origin-aware: a bad overlay
+  field points at the overlay file and line while untouched base fields keep
+  theirs, and job pipelines reload the same merged document for each run.
+  Node-level merging does not preserve YAML comments or layout; edit the
+  base when comments matter. Admin/MCP deployment remains single-document —
+  generate a file with `config merge` first.
 - **Whole-document JSON Schema and `eventboat schema`**: one schema now
   describes the entire pipeline document, generated from the same
   `internal/schema` vocabulary and registry plugin schemas that verify uses.

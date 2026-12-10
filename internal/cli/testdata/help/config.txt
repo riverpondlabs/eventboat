@@ -1,0 +1,1 @@
+usage: eventboat config merge <base.yaml> <overlay.yaml> [<overlay.yaml> ...] [--out FILE]

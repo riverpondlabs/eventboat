@@ -56,6 +56,55 @@ first source in that order, explain picks its default entry node from it and
 the diagnostics iterate it, so a shuffled document still behaves like the one
 a human reads.
 
+## Base + overlays
+
+One environment-neutral base file can be combined with ordered overlay files
+instead of copying a pipeline per environment:
+
+```bash
+eventboat config merge base.yaml overlays/prod.yaml [--out effective.yaml]
+eventboat verify  --config base.yaml --overlay overlays/prod.yaml
+eventboat run     --config base.yaml --overlay overlays/prod.yaml
+eventboat explain --config base.yaml --overlay overlays/prod.yaml
+```
+
+`--overlay` is repeatable and applies in the order given. It is mutually
+exclusive with `--config-dir` (exit 2): the daemon loads every YAML in a
+directory, so there is no single base for an overlay. Admin/MCP deployment
+takes one document; for those surfaces generate a file with
+`config merge` first.
+
+**Merge semantics** (`internal/overlay`):
+
+- mappings merge deeply; a key merges recursively only when both values are
+  mappings, otherwise the overlay value replaces the base value;
+- scalars replace;
+- lists replace wholesale, never append — an appended element cannot be
+  removed by a later overlay, and the owner of each element would be unclear;
+- `<<remove>>` as a mapping value deletes the key. It is rejected in list
+  elements and at the root (`overlay_remove_position`);
+- `null` is an ordinary value, not a deletion;
+- the merge clones nodes and never mutates its inputs, so one base can be
+  merged repeatedly and deterministically;
+- changing `metadata.name` is allowed but warns (`cfg_overlay_name`): the
+  name is the deployment and store identity, so an accidental rename is worth
+  surfacing.
+
+`config merge` is a pure document operation: it does not perform `${VAR}` or
+`${constants.x}` substitution and does not validate plugins. The loader runs
+those passes exactly once on the merged document, so overlays may contain
+references like any other config. Node-level merging does not preserve YAML
+comments or the base's exact layout; when comments matter, edit the base.
+
+**Diagnostics keep their source.** `config.LoadMerged` consumes the merged
+document plus per-node origins, and the loader's line index carries a file
+and line for every key. A bad field introduced by an overlay points at the
+overlay file and line; untouched base fields still point at the base. Merge
+failures (`overlay_read`, `overlay_parse`, `overlay_root`,
+`overlay_remove_position`) carry the failing file directly. Job pipelines
+reload the same merged document for every run through `jobs.Options.Load`,
+so trigger-time substitution sees the effective configuration.
+
 ## Whole-document JSON Schema
 
 `internal/schema/document.go` generates one JSON Schema for the entire
@@ -241,6 +290,11 @@ Every diagnostic code that exists in the code, by emitting layer. Severity
 | `cfg_constant_unknown` | error | `${constants.x}` names an undeclared constant | `unknown constant "vip"` |
 | `cfg_constant_embed_type` | error | a list/map/null constant is embedded in text instead of standing as the whole scalar | `constant "tags" is a []interface {}; only scalars can be embedded in text` |
 | `cfg_scope_unknown` | error | unknown scope, `${parameters.*}` outside a job pipeline, or `?` on a scoped reference | `unknown scoped reference ${parameters.x}: parameters are only available in job pipelines` |
+| `overlay_read` | error | an overlay file cannot be read | `open overlays/prod.yaml: no such file or directory` |
+| `overlay_parse` | error | base or overlay is not valid YAML | `yaml: line 3: did not find expected key` |
+| `overlay_root` | error | the base or overlay root is not a mapping | `base and overlay roots must be mappings` |
+| `overlay_remove_position` | error | `<<remove>>` appears as a list element or at the root | `<<remove>> is only allowed as a map value` |
+| `cfg_overlay_name` | warning | an overlay changes `metadata.name` | `overlay changes metadata.name from "base" to "prod"` |
 
 ### Loader: sections
 

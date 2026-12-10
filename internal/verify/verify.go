@@ -22,9 +22,12 @@
 package verify
 
 import (
+	"path/filepath"
+
 	"github.com/riverpondlabs/eventboat/internal/config"
 	"github.com/riverpondlabs/eventboat/internal/ir"
 	"github.com/riverpondlabs/eventboat/internal/lang/starhost"
+	"github.com/riverpondlabs/eventboat/internal/overlay"
 	"github.com/riverpondlabs/eventboat/internal/registry"
 )
 
@@ -64,6 +67,39 @@ func LoadFile(path string) *config.Result {
 // callers; baseDir is the explicit relative-path base ("" = process CWD).
 func LoadBytes(name string, content []byte, baseDir string) *config.Result {
 	return config.LoadBytesIn(name, baseDir, content)
+}
+
+// LoadOverlayFile is the two-stage load for a base file plus ordered
+// overlays. Relative paths inside the merged document resolve against the
+// base file's directory, exactly as a plain LoadFile would. An empty overlay
+// list is LoadFile.
+func LoadOverlayFile(base string, overlayFiles []string) *config.Result {
+	if len(overlayFiles) == 0 {
+		return config.LoadFile(base)
+	}
+	doc, err := overlay.Files(base, overlayFiles)
+	if err != nil {
+		if oe, ok := err.(*overlay.Error); ok {
+			hint := "check the overlay path"
+			if oe.Code == "overlay_parse" {
+				hint = "fix the YAML syntax"
+			}
+			return &config.Result{Diagnostics: config.Diagnostics{{
+				Severity: "error", Code: oe.Code, File: oe.File, Line: oe.Line,
+				Message: oe.Message, Hint: hint,
+			}}}
+		}
+		return &config.Result{Diagnostics: config.Diagnostics{{
+			Severity: "error", Code: "overlay_merge", File: base, Line: 0,
+			Message: err.Error(), Hint: "",
+		}}}
+	}
+	return config.LoadMerged(doc, base, filepath.Dir(base))
+}
+
+// OverlayFile verifies a base file plus ordered overlays.
+func OverlayFile(base string, overlayFiles []string, reg *registry.Registry, opts Options) *Result {
+	return finish(LoadOverlayFile(base, overlayFiles), reg, opts)
 }
 
 // Build is the second stage of the two-stage form: it compiles the (possibly

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"strings"
 
 	"github.com/lynx-go/commands"
 )
@@ -35,7 +36,8 @@ func NewApp() *commands.App {
 Run 'eventboat help <verb>' for a verb's usage and flags.`
 	app.Register(
 		&verifyVerb{}, &testVerb{}, &runVerb{}, &triggerVerb{}, &jobsVerb{},
-		&explainVerb{}, &replayVerb{}, &replVerb{}, &lspVerb{}, &schemaVerb{}, &pluginVerb{}, &mcpVerb{},
+		&explainVerb{}, &replayVerb{}, &replVerb{}, &lspVerb{}, &schemaVerb{}, &configVerb{},
+		&pluginVerb{}, &mcpVerb{},
 	)
 	return app
 }
@@ -88,10 +90,31 @@ func rebuildArgs(fs *flag.FlagSet, rest []string) []string {
 			args = append(args, "-"+f.Name+"="+f.Value.String())
 			return
 		}
+		if mv, ok := f.Value.(multiValue); ok {
+			for _, v := range mv.Values() {
+				args = append(args, "-"+f.Name, v)
+			}
+			return
+		}
 		args = append(args, "-"+f.Name, f.Value.String())
 	})
 	return append(args, rest...)
 }
+
+// multiValue is implemented by repeatable flags. flag.Value's String() is a
+// display form; rebuilding a command line needs every occurrence, in order.
+type multiValue interface {
+	Values() []string
+}
+
+type stringList []string
+
+func (s *stringList) String() string { return strings.Join(*s, ",") }
+func (s *stringList) Set(v string) error {
+	*s = append(*s, v)
+	return nil
+}
+func (s *stringList) Values() []string { return *s }
 
 // flaggy is the shared plumbing of the Flagged verbs: the framework's
 // FlagSet is kept so Run can rebuild the invocation for the executor.
@@ -107,8 +130,9 @@ func (f *flaggy) setJSON(fs *flag.FlagSet) {
 
 type verifyVerb struct {
 	flaggy
-	config string
-	strict bool
+	config   string
+	strict   bool
+	overlays stringList
 }
 
 func (v *verifyVerb) Name() string { return "verify" }
@@ -116,12 +140,13 @@ func (v *verifyVerb) Synopsis() string {
 	return "statically validate a pipeline: schema, topology, CEL+Starlark compilation, lint (§3.1)"
 }
 func (v *verifyVerb) Usage() string {
-	return "eventboat [--json] verify --config <pipeline.yaml> [--strict]"
+	return "eventboat [--json] verify --config <pipeline.yaml> [--overlay <overlay.yaml> ...] [--strict]"
 }
 
 func (v *verifyVerb) SetFlags(fs *flag.FlagSet) {
 	v.setJSON(fs)
 	fs.StringVar(&v.config, "config", "", "pipeline configuration file")
+	fs.Var(&v.overlays, "overlay", "base+overlay merge: apply an overlay file after --config (repeatable, in order)")
 	fs.BoolVar(&v.strict, "strict", false, "upgrade warnings to errors")
 }
 
@@ -147,6 +172,7 @@ type runVerb struct {
 	flaggy
 	config     string
 	configDir  string
+	overlays   stringList
 	runtime    string
 	dataDir    string
 	ephemeral  bool
@@ -158,13 +184,14 @@ func (v *runVerb) Synopsis() string {
 	return "execute a pipeline (spool+commit+checkpoint, SQLite store); --config-dir runs every pipeline in a directory; run.mode: batch exits when every source is exhausted and all work is committed"
 }
 func (v *runVerb) Usage() string {
-	return "eventboat run --config <pipeline.yaml> [--data-dir DIR] [--ephemeral] | eventboat run --config-dir <dir> [--runtime runtime.yaml]"
+	return "eventboat run --config <pipeline.yaml> [--overlay <overlay.yaml> ...] [--data-dir DIR] [--ephemeral] | eventboat run --config-dir <dir> [--runtime runtime.yaml]"
 }
 
 func (v *runVerb) SetFlags(fs *flag.FlagSet) {
 	v.setJSON(fs)
 	fs.StringVar(&v.config, "config", "", "pipeline configuration file")
 	fs.StringVar(&v.configDir, "config-dir", "", "directory of pipeline YAML files (multi-pipeline daemon with admin surface)")
+	fs.Var(&v.overlays, "overlay", "base+overlay merge: apply an overlay file after --config (repeatable, in order; not with --config-dir)")
 	fs.StringVar(&v.runtime, "runtime", "", "Runtime configuration file (telemetry endpoints; default: ./eventboat.yaml)")
 	fs.StringVar(&v.dataDir, "data-dir", "data", "SQLite storage directory (deployment-level concern, POC flag)")
 	fs.BoolVar(&v.ephemeral, "ephemeral", false, "in-memory store: nothing persists across restarts")
@@ -228,6 +255,7 @@ func (v *jobsVerb) Run(_ context.Context, env *commands.Environment, rest []stri
 type explainVerb struct {
 	flaggy
 	config   string
+	overlays stringList
 	message  string
 	entry    string
 	topology bool
@@ -238,12 +266,13 @@ func (v *explainVerb) Synopsis() string {
 	return "deterministic walkthrough: symbolic, message-level with real CEL/Starlark, or --topology DAG render"
 }
 func (v *explainVerb) Usage() string {
-	return "eventboat [--json] explain --config <pipeline.yaml> [--message f.json] [--topology]"
+	return "eventboat [--json] explain --config <pipeline.yaml> [--overlay <overlay.yaml> ...] [--message f.json] [--topology]"
 }
 
 func (v *explainVerb) SetFlags(fs *flag.FlagSet) {
 	v.setJSON(fs)
 	fs.StringVar(&v.config, "config", "", "pipeline configuration file")
+	fs.Var(&v.overlays, "overlay", "base+overlay merge: apply an overlay file after --config (repeatable, in order)")
 	fs.StringVar(&v.message, "message", "", "sample message JSON file (message-level evaluation)")
 	fs.StringVar(&v.entry, "at", "", "entry node for the sample message (default: first source)")
 	fs.BoolVar(&v.topology, "topology", false, "render the DAG (mermaid + ASCII) instead of a trace")

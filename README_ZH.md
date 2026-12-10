@@ -124,6 +124,10 @@ sinks:
 - **Schema 导出：** `eventboat schema --with-plugins` 输出整文档 Schema
   （插件字段放进 `$defs`）；`eventboat plugin schema --all --dir schemas/`
   导出逐插件包。两者都来自同一份注册表 schema，供 IDE 与 Agent 消费。
+- **base + overlay：** `eventboat config merge base.yaml overlays/prod.yaml`
+  把一份环境无关的 pipeline 与按序 overlay 合并（map 深合并、list 整体替换、
+  `<<remove>>` 删除键）；`verify`、`run`、`explain` 接受可重复的 `--overlay`。
+  诊断会指向真正引入该字段的 base 或 overlay 文件。
 
 **扩展阶梯**
 
@@ -242,6 +246,8 @@ eventboat mcp --stdio          # MCP over stdio —— 接到你的 Agent 宿主
 eventboat mcp --http           # MCP + Admin REST + SSE + 只读控制台
 eventboat lsp                  # 语言服务器（stdio）
 eventboat schema --with-plugins # 整文档 JSON Schema（IDE/Agent）
+eventboat config merge base.yaml overlays/prod.yaml --out prod.yaml  # base + overlay
+eventboat verify --config base.yaml --overlay overlays/prod.yaml    # 同样的合并，不落盘
 eventboat plugin catalog       # 全部已注册插件与版本
 eventboat plugin schema --all --dir schemas/
 ```

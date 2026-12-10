@@ -35,6 +35,7 @@ func TestHelpSnapshots(t *testing.T) {
 		{"repl", []string{"help", "repl"}},
 		{"lsp", []string{"help", "lsp"}},
 		{"schema", []string{"help", "schema"}},
+		{"config", []string{"help", "config"}},
 		{"plugin", []string{"help", "plugin"}},
 		{"mcp", []string{"help", "mcp"}},
 	}
