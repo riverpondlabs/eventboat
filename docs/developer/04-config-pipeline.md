@@ -105,6 +105,39 @@ failures (`overlay_read`, `overlay_parse`, `overlay_root`,
 reload the same merged document for every run through `jobs.Options.Load`,
 so trigger-time substitution sees the effective configuration.
 
+## Effective view and starter recipes
+
+Two commands make the resolved document visible without running anything:
+
+```bash
+eventboat config show --config pipeline.yaml [--overlay prod.yaml] [--effective] \
+  [--format yaml|json] [--no-redact]
+eventboat init --list
+eventboat init --recipe file-victorialogs --name collector [--out DIR|FILE|-] [--force]
+```
+
+`config show` prints the merged, substituted document. With `--effective` it
+also materializes the framework defaults the loader already put on the typed
+config: source `decoder: json`, sink `encoder: json`, transform `workers: 1`,
+an existing sink `batch.size`, the pipeline `edge_defaults`, and each edge's
+resolved `delivery`/`required`/`buffer` (a list-form `depends_on` is
+normalized to the multi-key mapping so those values have somewhere to live).
+The output is shaped to pass `verify` again. Plugin-level defaults are not
+materialized: the registry applies them during IR build, so the effective view
+stops at the framework boundary.
+
+`config show` redacts values whose key matches `(?i)token|password|secret` by
+default, because its output is meant for terminals, CI logs and review.
+`--no-redact` is an explicit opt-in for local inspection. The stored document
+is never mutated; both views clone it.
+
+`init` renders one of the embedded starter recipes (`file-victorialogs`,
+`kafka-to-file`, `http-fanin`) and verifies the result before writing. An
+unknown recipe, an invalid pipeline name, an existing file without `--force`
+or a recipe that fails verify leaves the filesystem untouched. `--out DIR`
+writes `<DIR>/<name>.yaml`, `--out FILE` writes that file, and `--out -`
+prints to stdout.
+
 ## Whole-document JSON Schema
 
 `internal/schema/document.go` generates one JSON Schema for the entire

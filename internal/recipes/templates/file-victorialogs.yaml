@@ -1,0 +1,28 @@
+apiVersion: eventboat/v1
+kind: Pipeline
+metadata: { name: {{.Name}} }
+
+constants:
+  service: {{.Name}}
+
+sources:
+  logs:
+    decoder: json
+    file:
+      path: logs/*.jsonl
+
+transforms:
+  stamp:
+    depends_on: [logs]
+    fields:
+      fields:
+        service: "${constants.service}"
+
+sinks:
+  victorialogs:
+    depends_on: [stamp]
+    encoder: json
+    batch: { size: 500, timeout_ms: 2000 }
+    victorialogs:
+      url: http://127.0.0.1:9428
+      stream_fields: service

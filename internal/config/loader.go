@@ -170,6 +170,7 @@ func loadRoot(file, baseDir string, root *yaml.Node, origins map[*yaml.Node]over
 
 	// Pass 4: structural validation with whitelists.
 	p := &Pipeline{
+		raw:           cloneValue(raw).(map[string]any),
 		File:          file,
 		BaseDir:       baseDir,
 		Constants:     constants,

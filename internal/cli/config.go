@@ -2,14 +2,19 @@ package cli
 
 import (
 	"context"
+	"encoding/json"
+	"flag"
 	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 
 	"github.com/lynx-go/commands"
+	"gopkg.in/yaml.v3"
 
+	"github.com/riverpondlabs/eventboat/internal/config"
 	"github.com/riverpondlabs/eventboat/internal/overlay"
+	"github.com/riverpondlabs/eventboat/internal/verify"
 )
 
 // cmdConfig dispatches the `config` group. Merge is deliberately a pure
@@ -24,8 +29,10 @@ func cmdConfig(args []string, _ bool) int {
 	switch args[0] {
 	case "merge":
 		return cmdConfigMerge(args[1:])
+	case "show":
+		return cmdConfigShow(args[1:])
 	default:
-		fmt.Fprintf(os.Stderr, "config: unknown subcommand %q (merge)\n", args[0])
+		fmt.Fprintf(os.Stderr, "config: unknown subcommand %q (merge, show)\n", args[0])
 		return 2
 	}
 }
@@ -72,6 +79,69 @@ func cmdConfigMerge(args []string) int {
 	return 0
 }
 
+// cmdConfigShow prints the merged document (--effective adds the framework
+// defaults the loader materialized). Redaction is on by default because the
+// output is meant for terminals, CI logs and review; --no-redact is explicit.
+func cmdConfigShow(args []string) int {
+	fs := flag.NewFlagSet("config show", flag.ContinueOnError)
+	configPath := fs.String("config", "", "pipeline configuration file")
+	var overlays stringList
+	fs.Var(&overlays, "overlay", "base+overlay merge: apply an overlay file after --config (repeatable, in order)")
+	effective := fs.Bool("effective", false, "show loader defaults (decoder/encoder/workers/edge defaults)")
+	format := fs.String("format", "yaml", "output format: yaml | json")
+	noRedact := fs.Bool("no-redact", false, "show token/password/secret values instead of ***")
+	if err := fs.Parse(args); err != nil {
+		return 2
+	}
+	if *configPath == "" {
+		fmt.Fprintln(os.Stderr, "config show: --config is required")
+		return 2
+	}
+	if *format != "yaml" && *format != "json" {
+		fmt.Fprintf(os.Stderr, "config show: --format must be yaml or json, got %q\n", *format)
+		return 2
+	}
+
+	res := verify.LoadOverlayFile(*configPath, overlays)
+	for _, d := range res.Diagnostics {
+		fmt.Fprintln(os.Stderr, d.Error())
+		if d.Hint != "" {
+			fmt.Fprintf(os.Stderr, "    hint: %s\n", d.Hint)
+		}
+	}
+	if res.Pipeline == nil || res.Diagnostics.HasErrors() {
+		return 1
+	}
+	doc := res.Pipeline.Document()
+	if *effective {
+		doc = res.Pipeline.EffectiveDocument()
+	}
+	if doc == nil {
+		fmt.Fprintln(os.Stderr, "config show: no document to show")
+		return 1
+	}
+	if !*noRedact {
+		doc = config.Redact(doc)
+	}
+	switch *format {
+	case "json":
+		data, err := json.MarshalIndent(doc, "", "  ")
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "config show: %v\n", err)
+			return 1
+		}
+		fmt.Println(string(data))
+	default:
+		data, err := yaml.Marshal(doc)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "config show: %v\n", err)
+			return 1
+		}
+		fmt.Print(string(data))
+	}
+	return 0
+}
+
 // splitOutFlag accepts --out anywhere among the positional files; the
 // standard flag package stops at the first positional, and `config merge
 // base.yaml prod.yaml --out effective.yaml` is the natural spelling.
@@ -102,10 +172,10 @@ type configVerb struct{}
 
 func (v *configVerb) Name() string { return "config" }
 func (v *configVerb) Synopsis() string {
-	return "configuration utilities: merge a base pipeline with ordered overlays"
+	return "configuration utilities: merge a base pipeline with ordered overlays, or show the authored/effective document"
 }
 func (v *configVerb) Usage() string {
-	return "eventboat config merge <base.yaml> <overlay.yaml> [<overlay.yaml> ...] [--out FILE]"
+	return "eventboat config merge <base.yaml> <overlay.yaml> [<overlay.yaml> ...] [--out FILE] | eventboat config show --config <pipeline.yaml> [--overlay <overlay.yaml> ...] [--effective] [--format yaml|json] [--no-redact]"
 }
 func (v *configVerb) Run(_ context.Context, env *commands.Environment, rest []string) error {
 	return exitErr(cmdConfig(rest, env.RootBools["json"]), v.Usage())

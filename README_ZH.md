@@ -128,6 +128,9 @@ sinks:
   把一份环境无关的 pipeline 与按序 overlay 合并（map 深合并、list 整体替换、
   `<<remove>>` 删除键）；`verify`、`run`、`explain` 接受可重复的 `--overlay`。
   诊断会指向真正引入该字段的 base 或 overlay 文件。
+- **有效视图 + 配方：** `eventboat config show --effective` 输出带框架默认值的
+  解析后文档，默认脱敏凭据；`eventboat init --recipe file-victorialogs
+  --name collector` 渲染起始 pipeline，先 verify 再写盘。
 
 **扩展阶梯**
 
@@ -247,6 +250,8 @@ eventboat mcp --http           # MCP + Admin REST + SSE + 只读控制台
 eventboat lsp                  # 语言服务器（stdio）
 eventboat schema --with-plugins # 整文档 JSON Schema（IDE/Agent）
 eventboat config merge base.yaml overlays/prod.yaml --out prod.yaml  # base + overlay
+eventboat config show --config pipeline.yaml --effective             # 带默认值的有效视图
+eventboat init --recipe file-victorialogs --name collector           # 已验证的起始配置
 eventboat verify --config base.yaml --overlay overlays/prod.yaml    # 同样的合并，不落盘
 eventboat plugin catalog       # 全部已注册插件与版本
 eventboat plugin schema --all --dir schemas/

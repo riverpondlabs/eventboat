@@ -12,6 +12,18 @@ hygiene findings.
 
 ### Added
 
+- **Effective config view and `eventboat init` recipes**: `eventboat config
+  show` prints the merged, substituted document; `--effective` adds the
+  framework defaults the loader materialized (source decoder, sink encoder,
+  transform workers, batch size, edge defaults and each edge's resolved
+  delivery/required/buffer), normalizing list-form `depends_on` to the
+  multi-key form so the output verifies again. Values under keys matching
+  `token|password|secret` are redacted by default; `--no-redact` opts out.
+  Plugin-level defaults stay at the IR boundary and are not materialized.
+  `eventboat init --list` / `--recipe file-victorialogs|kafka-to-file|http-fanin
+  --name NAME [--out DIR|FILE|-] [--force]` renders embedded starters and runs
+  the real verify composition before writing, so a failing recipe never
+  reaches disk.
 - **Base + overlay configuration and `eventboat config merge`**: one
   environment-neutral pipeline can now be combined with ordered overlays
   instead of copied per environment. `internal/overlay` merges YAML node

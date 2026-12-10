@@ -61,6 +61,11 @@ func itoa(n int) string {
 
 // Pipeline is the typed form of a pipeline configuration file.
 type Pipeline struct {
+	// raw is the post-substitution document the loader decoded, kept for
+	// Document/EffectiveDocument. It is unexported because every accessor
+	// clones; structural parsing only reads it.
+	raw map[string]any
+
 	File string
 	// BaseDir is the directory relative paths resolve against: the pipeline
 	// file's directory for path-based loads, an explicit baseDir for

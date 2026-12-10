@@ -36,7 +36,7 @@ func NewApp() *commands.App {
 Run 'eventboat help <verb>' for a verb's usage and flags.`
 	app.Register(
 		&verifyVerb{}, &testVerb{}, &runVerb{}, &triggerVerb{}, &jobsVerb{},
-		&explainVerb{}, &replayVerb{}, &replVerb{}, &lspVerb{}, &schemaVerb{}, &configVerb{},
+		&explainVerb{}, &replayVerb{}, &replVerb{}, &lspVerb{}, &schemaVerb{}, &configVerb{}, &initVerb{},
 		&pluginVerb{}, &mcpVerb{},
 	)
 	return app

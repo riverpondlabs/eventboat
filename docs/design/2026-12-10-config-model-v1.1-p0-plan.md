@@ -2,7 +2,7 @@
 
 | 状态 Status | 日期 Date | 关联 Links |
 |---|---|---|
-| In progress — W0–W2 implemented, W3 pending | 2026-12-10 | [配置模型调研](2026-12-10-config-model-research.md) · [Configuration & diagnostics](../developer/04-config-pipeline.md) · [redesign-v3 §5](../../redesign-v3.md) |
+| Implemented — W0–W3 | 2026-12-10 | [配置模型调研](2026-12-10-config-model-research.md) · [Configuration & diagnostics](../developer/04-config-pipeline.md) · [redesign-v3 §5](../../redesign-v3.md) |
 
 本文把调研文档 §9.3 的六项 P0 拆成可执行的工作包：每项给出改动面、步骤、测试、
 验收和风险。范围只含 P0；P1/P2（secrets、reload 生命周期、信任边界、时区、
@@ -13,7 +13,8 @@
 schema` 命令、提交的 `schemas/pipeline.schema.json`、LSP 嵌套补全与 hover）；
 W2 base + overlay 已实现（`internal/overlay` 合并引擎、`config merge`、
 `verify`/`run`/`explain` 的 `--overlay`、来源感知诊断、jobs 每次运行的
-overlay-aware reload）；W3 未开始。
+overlay-aware reload）；W3 已实现（`config show` 的作者视图/有效视图与默认
+脱敏、`internal/recipes` 的三个 `init` 配方，生成后先 verify 再落盘）。
 
 ## 0. 范围与完成定义
 
@@ -45,7 +46,7 @@ Alloy 式表达式；OTel Collector 配置兼容；P1/P2 能力（只留扩展�
 | W0 语义修正 | constants 永远字符串；无 env 默认值；无转义；多键 map 被拒 | `internal/config/loader.go`、`sections.go` | S |
 | W1 整文档 Schema | 只有单插件 schema；LSP 只认扁平属性 | 新增 `internal/schema/document.go`、`internal/cli/schema.go`、`internal/lsp/schema.go` | L |
 | W2 overlay | 已实现：合并、CLI、来源感知诊断、jobs reload | 新增 `internal/overlay`、`internal/cli/config.go`、`config/loader.go` 行号索引 | L |
-| W3 有效配置 + 配方 | 无；`init` 不存在 | 新增 `internal/config/effective.go`、`internal/recipes`、`internal/cli/init.go` | M |
+| W3 有效配置 + 配方 | 已实现：`config show` + `internal/recipes` + `init` | 新增 `internal/config/effective.go`、`internal/recipes`、`internal/cli/init.go` | M |
 
 ## 2. 工作分解
 
@@ -494,7 +495,7 @@ W1-1 ─> W3-2
 - [x] `eventboat schema --with-plugins` 输出可编译，examples 全量通过
 - [x] LSP 能补全 `batch.size`、`delivery.retries`、`run.mode`
 - [x] `verify/run/explain --overlay` 可用；overlay 错误指向 overlay 文件行号
-- [ ] `config show --effective` 输出可回验，默认脱敏
-- [ ] 三个 `init` 配方生成后直接 verify 通过
+- [x] `config show --effective` 输出可回验，默认脱敏
+- [x] 三个 `init` 配方生成后直接 verify 通过
 - [ ] `go test ./...`、`-race`、`golangci-lint`、sitegen 链接检查全绿
 - [ ] changelog 记录 `$$` 行为变化与新命令

@@ -142,6 +142,10 @@ and inspect.
   merge, list replacement, `<<remove>>`); `verify`, `run` and `explain` accept
   a repeatable `--overlay`. Diagnostics point at the base or overlay file
   that introduced the field.
+- **Effective view + recipes:** `eventboat config show --effective` prints the
+  resolved document with framework defaults (and redacts credentials by
+  default); `eventboat init --recipe file-victorialogs --name collector`
+  renders a starter and verifies it before writing.
 
 **Extension ladder**
 
@@ -274,6 +278,8 @@ eventboat mcp --http           # MCP + Admin REST + SSE + read-only UI
 eventboat lsp                  # language server over stdio
 eventboat schema --with-plugins # whole-document JSON Schema (editors/agents)
 eventboat config merge base.yaml overlays/prod.yaml --out prod.yaml  # base + overlay
+eventboat config show --config pipeline.yaml --effective             # resolved defaults
+eventboat init --recipe file-victorialogs --name collector           # verified starter
 eventboat verify --config base.yaml --overlay overlays/prod.yaml    # same merge, no file
 eventboat plugin catalog       # everything registered, with versions
 eventboat plugin schema --all --dir schemas/
@@ -339,7 +345,7 @@ mount points; a ready Deployment manifest is in
 ```
 eventboat.go           RunCLI — library entry point for custom builds
 cmd/eventboat/         the shipped binary (thin main over internal/cli)
-internal/cli/          CLI verbs: verify / test / run / trigger / jobs / explain / replay / repl / lsp / schema / config / plugin / mcp
+internal/cli/          CLI verbs: verify / test / run / trigger / jobs / explain / replay / repl / lsp / schema / config / init / plugin / mcp
 internal/config/      typed config, strict loader, ${...} substitution, codecs: declarations
 internal/ir/          static IR: DAG, compiled CEL/Starlark/CESQL, topology, lint
 internal/lang/        celhost / cesqlhost / starhost (the language sandboxes)
