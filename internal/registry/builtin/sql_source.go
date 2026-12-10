@@ -28,7 +28,7 @@ type sqlPaginationConfig struct {
 type sqlSourceConfig struct {
 	Driver     string              `json:"driver" schema:"enum=mysql|postgres|sqlite,desc=database driver (all pure Go)"`
 	DSN        string              `json:"dsn" schema:"minLen=1,desc=data source name"`
-	Query      string              `json:"query" schema:"minLen=1,desc=base query; :name placeholders bind args; key columns must be selected"`
+	Query      string              `json:"query" schema:"minLen=1,examples=SELECT id FROM events,desc=base query; :name placeholders bind args; key columns must be selected"`
 	Args       map[string]any      `json:"args" schema:"optional,desc=named argument bindings; values may reference ${parameters.x}"`
 	Cursor     sqlCursorConfig     `json:"cursor" schema:"optional,desc=watermark column for from: cursor resume"`
 	Pagination sqlPaginationConfig `json:"pagination" schema:"optional,desc=keyset pagination key columns and page size"`
@@ -58,7 +58,7 @@ func registerSQLSource(reg *registry.Registry) error {
 			cursor: cursorCol, key: key, pageSize: c.Pagination.PageSize, emit: c.Emit,
 			pending: map[int64]pendingRow{},
 		}, nil
-	}, registry.WithDescription("Pulls rows from a SQL database with cursor or keyset pagination."))
+	}, registry.WithDescription("Pulls rows from a SQL database with cursor or keyset pagination."), registry.WithExample(map[string]any{"driver": "postgres", "dsn": "postgres://user:pass@localhost:5432/app", "query": "SELECT id FROM events"}))
 }
 
 type pendingRow struct {

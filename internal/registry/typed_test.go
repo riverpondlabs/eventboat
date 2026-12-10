@@ -499,3 +499,45 @@ func TestRegisterSinkTAndCodecT(t *testing.T) {
 		t.Errorf("valid codec config rejected: %v", err)
 	}
 }
+
+func TestTypedFieldExamples(t *testing.T) {
+	type cfg struct {
+		Path  string `json:"path" schema:"examples=logs/*.log|logs/*.json,desc=file glob"`
+		Retry int    `json:"retry" schema:"examples=3,default=1"`
+		Flag  bool   `json:"flag" schema:"examples=true"`
+	}
+	plan, err := newTypePlan[cfg]("file")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		`"examples": ["logs/*.log", "logs/*.json"]`,
+		`"examples": [3]`,
+		`"examples": [true]`,
+	} {
+		if !strings.Contains(plan.schema, want) {
+			t.Errorf("schema missing %q:\n%s", want, plan.schema)
+		}
+	}
+}
+
+func TestTypedBadExamplesRejected(t *testing.T) {
+	type examplesOnArray struct {
+		F []string `json:"f" schema:"examples=a|b"`
+	}
+	if _, err := newTypePlan[examplesOnArray]("x"); err == nil || !strings.Contains(err.Error(), "examples= applies to scalar fields") {
+		t.Errorf("examples on array error = %v", err)
+	}
+	type badBool struct {
+		F bool `json:"f" schema:"examples=maybe"`
+	}
+	if _, err := newTypePlan[badBool]("x"); err == nil || !strings.Contains(err.Error(), "is not a bool") {
+		t.Errorf("bad bool example error = %v", err)
+	}
+	type emptyExamples struct {
+		F string `json:"f" schema:"examples="`
+	}
+	if _, err := newTypePlan[emptyExamples]("x"); err == nil || !strings.Contains(err.Error(), "examples= needs at least one value") {
+		t.Errorf("empty examples error = %v", err)
+	}
+}

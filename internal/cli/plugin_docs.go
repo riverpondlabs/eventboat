@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -8,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/riverpondlabs/eventboat/internal/registry"
+	"gopkg.in/yaml.v3"
 )
 
 // pluginDocsMarkdown renders the human reference page from the live
@@ -48,6 +50,17 @@ func pluginDocsMarkdown(reg *registry.Registry) (string, error) {
 			if len(item.capabilities) > 0 {
 				fmt.Fprintf(&b, "\nCapabilities: %s\n", backtickList(item.capabilities))
 			}
+			if len(item.examples) > 0 {
+				b.WriteString("\nMinimal config:\n\n```yaml\n")
+				for _, example := range item.examples {
+					data, err := yamlExample(example)
+					if err != nil {
+						return "", fmt.Errorf("plugin %s/%s: encode example: %w", section.kind, item.name, err)
+					}
+					b.Write(data)
+				}
+				b.WriteString("```\n")
+			}
 			table, err := schemaTable(item.schema)
 			if err != nil {
 				return "", fmt.Errorf("plugin %s/%s: %w", section.kind, item.name, err)
@@ -63,13 +76,14 @@ type registryDocItem struct {
 	version      int
 	description  string
 	capabilities []string
+	examples     []any
 	schema       string
 }
 
 func sourceDocItems(in []registry.SourceMeta) []registryDocItem {
 	out := make([]registryDocItem, 0, len(in))
 	for _, m := range in {
-		out = append(out, registryDocItem{m.Name, m.Version, m.Description, m.Capabilities, m.Schema})
+		out = append(out, registryDocItem{m.Name, m.Version, m.Description, m.Capabilities, m.Examples, m.Schema})
 	}
 	return out
 }
@@ -77,7 +91,7 @@ func sourceDocItems(in []registry.SourceMeta) []registryDocItem {
 func transformDocItems(in []registry.TransformMeta) []registryDocItem {
 	out := make([]registryDocItem, 0, len(in))
 	for _, m := range in {
-		out = append(out, registryDocItem{m.Name, m.Version, m.Description, m.Capabilities, m.Schema})
+		out = append(out, registryDocItem{m.Name, m.Version, m.Description, m.Capabilities, m.Examples, m.Schema})
 	}
 	return out
 }
@@ -85,7 +99,7 @@ func transformDocItems(in []registry.TransformMeta) []registryDocItem {
 func sinkDocItems(in []registry.SinkMeta) []registryDocItem {
 	out := make([]registryDocItem, 0, len(in))
 	for _, m := range in {
-		out = append(out, registryDocItem{m.Name, m.Version, m.Description, nil, m.Schema})
+		out = append(out, registryDocItem{m.Name, m.Version, m.Description, nil, m.Examples, m.Schema})
 	}
 	return out
 }
@@ -93,9 +107,24 @@ func sinkDocItems(in []registry.SinkMeta) []registryDocItem {
 func codecDocItems(in []registry.CodecMeta) []registryDocItem {
 	out := make([]registryDocItem, 0, len(in))
 	for _, m := range in {
-		out = append(out, registryDocItem{m.Name, m.Version, m.Description, nil, m.Schema})
+		out = append(out, registryDocItem{m.Name, m.Version, m.Description, nil, m.Examples, m.Schema})
 	}
 	return out
+}
+
+// yamlExample renders one example block with the two-space indentation the
+// rest of the documentation uses.
+func yamlExample(v any) ([]byte, error) {
+	var buf bytes.Buffer
+	enc := yaml.NewEncoder(&buf)
+	enc.SetIndent(2)
+	if err := enc.Encode(v); err != nil {
+		return nil, err
+	}
+	if err := enc.Close(); err != nil {
+		return nil, err
+	}
+	return buf.Bytes(), nil
 }
 
 func backtickList(values []string) string {
@@ -131,11 +160,11 @@ func schemaTable(schemaJSON string) (string, error) {
 	flattenSchema("", props, required, 0, &rows)
 
 	var b strings.Builder
-	b.WriteString("\n| Field | Type | Required | Default | Description |\n")
-	b.WriteString("|---|---|---|---|---|\n")
+	b.WriteString("\n| Field | Type | Required | Default | Example | Description |\n")
+	b.WriteString("|---|---|---|---|---|---|\n")
 	for _, row := range rows {
-		fmt.Fprintf(&b, "| `%s` | %s | %s | %s | %s |\n",
-			row.field, row.typ, row.required, row.defaultValue, escapeTableCell(row.description))
+		fmt.Fprintf(&b, "| `%s` | %s | %s | %s | %s | %s |\n",
+			row.field, row.typ, row.required, row.defaultValue, row.example, escapeTableCell(row.description))
 	}
 	return b.String(), nil
 }
@@ -145,6 +174,7 @@ type schemaRow struct {
 	typ          string
 	required     string
 	defaultValue string
+	example      string
 	description  string
 }
 
@@ -171,6 +201,7 @@ func flattenSchema(prefix string, props map[string]any, required map[string]bool
 			typ:          schemaTypeLabel(node),
 			required:     "no",
 			defaultValue: "—",
+			example:      "—",
 			description:  stringValue(node["description"]),
 		}
 		if required[key] {
@@ -178,6 +209,13 @@ func flattenSchema(prefix string, props map[string]any, required map[string]bool
 		}
 		if v, ok := node["default"]; ok {
 			row.defaultValue = "`" + compactJSON(v) + "`"
+		}
+		if values, ok := node["examples"].([]any); ok && len(values) > 0 {
+			quoted := make([]string, len(values))
+			for i, v := range values {
+				quoted[i] = "`" + compactJSON(v) + "`"
+			}
+			row.example = strings.Join(quoted, ", ")
 		}
 		*rows = append(*rows, row)
 

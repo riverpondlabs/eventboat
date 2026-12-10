@@ -12,7 +12,7 @@ import (
 )
 
 type cronSourceConfig struct {
-	Expression string `json:"expression" schema:"desc=cron expression (5-field, standard)"`
+	Expression string `json:"expression" schema:"examples=*/5 * * * *,desc=cron expression (5-field, standard)"`
 	Payload    string `json:"payload" schema:"default={},desc=raw payload emitted at each tick"`
 }
 
@@ -22,7 +22,7 @@ func registerCronSource(reg *registry.Registry) error {
 			return nil, fmt.Errorf("cron source: invalid expression: %w", err)
 		}
 		return &cronSource{expr: c.Expression, payload: []byte(c.Payload)}, nil
-	}, registry.WithDescription("Emits a fixed payload on a cron schedule."))
+	}, registry.WithDescription("Emits a fixed payload on a cron schedule."), registry.WithExample(map[string]any{"expression": "*/5 * * * *", "payload": "{}"}))
 }
 
 // cronSource emits a fixed payload on a cron schedule. Ticks carry no offset

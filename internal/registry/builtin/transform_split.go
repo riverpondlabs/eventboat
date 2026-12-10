@@ -21,7 +21,7 @@ func registerSplitTransform(reg *registry.Registry) error {
 	return registry.RegisterTransformT[*splitTransform](reg, "split", 1, []string{"explain-safe"},
 		func(_ splitConfig, _ string) (*splitTransform, error) {
 			return &splitTransform{}, nil
-		}, registry.WithDescription("Fans an array payload out into one message per element."))
+		}, registry.WithDescription("Fans an array payload out into one message per element."), registry.WithExample(map[string]any{}))
 }
 
 func (t *splitTransform) Init(env *registry.TransformEnv) error { return nil }

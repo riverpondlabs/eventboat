@@ -74,6 +74,11 @@
         {
           "additionalProperties": false,
           "description": "avro plugin (ABI v1)",
+          "examples": [
+            {
+              "schema": "\"string\""
+            }
+          ],
           "properties": {
             "schema": {
               "description": "inline Avro schema (JSON), e.g. a record definition",
@@ -94,6 +99,11 @@
         {
           "additionalProperties": false,
           "description": "csv plugin (ABI v1)",
+          "examples": [
+            {
+              "header": true
+            }
+          ],
           "properties": {
             "columns": {
               "items": {
@@ -140,6 +150,11 @@
         {
           "additionalProperties": false,
           "description": "json plugin (ABI v1)",
+          "examples": [
+            {
+              "pretty": true
+            }
+          ],
           "properties": {
             "pretty": {
               "description": "encode with indentation (sink side)",
@@ -158,6 +173,12 @@
         {
           "additionalProperties": false,
           "description": "protobuf plugin (ABI v1)",
+          "examples": [
+            {
+              "descriptor_set": "metrics.descr",
+              "message": "eventboat.example.Metric"
+            }
+          ],
           "properties": {
             "descriptor_set": {
               "description": "path to a compiled FileDescriptorSet (.pb), relative to the pipeline file",
@@ -184,6 +205,9 @@
         {
           "additionalProperties": false,
           "description": "raw plugin (ABI v1)",
+          "examples": [
+            {}
+          ],
           "properties": {
             "type": {
               "const": "raw",
@@ -457,6 +481,11 @@
     "plugin_codecs_avro": {
       "additionalProperties": false,
       "description": "avro plugin (ABI v1)",
+      "examples": [
+        {
+          "schema": "\"string\""
+        }
+      ],
       "properties": {
         "schema": {
           "description": "inline Avro schema (JSON), e.g. a record definition",
@@ -472,6 +501,11 @@
     "plugin_codecs_csv": {
       "additionalProperties": false,
       "description": "csv plugin (ABI v1)",
+      "examples": [
+        {
+          "header": true
+        }
+      ],
       "properties": {
         "columns": {
           "items": {
@@ -511,6 +545,11 @@
     "plugin_codecs_json": {
       "additionalProperties": false,
       "description": "json plugin (ABI v1)",
+      "examples": [
+        {
+          "pretty": true
+        }
+      ],
       "properties": {
         "pretty": {
           "description": "encode with indentation (sink side)",
@@ -522,6 +561,12 @@
     "plugin_codecs_protobuf": {
       "additionalProperties": false,
       "description": "protobuf plugin (ABI v1)",
+      "examples": [
+        {
+          "descriptor_set": "metrics.descr",
+          "message": "eventboat.example.Metric"
+        }
+      ],
       "properties": {
         "descriptor_set": {
           "description": "path to a compiled FileDescriptorSet (.pb), relative to the pipeline file",
@@ -543,11 +588,19 @@
     "plugin_codecs_raw": {
       "additionalProperties": false,
       "description": "raw plugin (ABI v1)",
+      "examples": [
+        {}
+      ],
       "type": "object"
     },
     "plugin_sinks_debug": {
       "additionalProperties": false,
       "description": "debug plugin (ABI v1)",
+      "examples": [
+        {
+          "prefix": "orders"
+        }
+      ],
       "properties": {
         "prefix": {
           "description": "label printed before each line (tells fan-out branches apart)",
@@ -559,11 +612,19 @@
     "plugin_sinks_drop": {
       "additionalProperties": false,
       "description": "drop plugin (ABI v1)",
+      "examples": [
+        {}
+      ],
       "type": "object"
     },
     "plugin_sinks_file": {
       "additionalProperties": false,
       "description": "file plugin (ABI v1)",
+      "examples": [
+        {
+          "path": "out.jsonl"
+        }
+      ],
       "properties": {
         "path": {
           "description": "output file (JSON lines)",
@@ -578,6 +639,11 @@
     "plugin_sinks_http": {
       "additionalProperties": false,
       "description": "http plugin (ABI v1)",
+      "examples": [
+        {
+          "url": "https://example.com/ingest"
+        }
+      ],
       "properties": {
         "headers": {
           "additionalProperties": {
@@ -591,6 +657,10 @@
           "type": "integer"
         },
         "url": {
+          "description": "target URL; must be absolute",
+          "examples": [
+            "https://example.com/ingest"
+          ],
           "type": "string"
         }
       },
@@ -602,6 +672,14 @@
     "plugin_sinks_kafka": {
       "additionalProperties": false,
       "description": "kafka plugin (ABI v1)",
+      "examples": [
+        {
+          "brokers": [
+            "localhost:9092"
+          ],
+          "topic": "events"
+        }
+      ],
       "properties": {
         "brokers": {
           "description": "Kafka broker addresses",
@@ -624,6 +702,11 @@
     "plugin_sinks_victorialogs": {
       "additionalProperties": false,
       "description": "victorialogs plugin (ABI v1)",
+      "examples": [
+        {
+          "url": "http://localhost:9428/insert/jsonline"
+        }
+      ],
       "properties": {
         "account_id": {
           "default": 0,
@@ -678,6 +761,9 @@
         },
         "url": {
           "description": "VictoriaLogs base URL; the sink POSTs to \u003curl\u003e/insert/jsonline",
+          "examples": [
+            "http://localhost:9428/insert/jsonline"
+          ],
           "minLength": 1,
           "type": "string"
         }
@@ -690,9 +776,18 @@
     "plugin_sources_cron": {
       "additionalProperties": false,
       "description": "cron plugin (ABI v1)",
+      "examples": [
+        {
+          "expression": "*/5 * * * *",
+          "payload": "{}"
+        }
+      ],
       "properties": {
         "expression": {
           "description": "cron expression (5-field, standard)",
+          "examples": [
+            "*/5 * * * *"
+          ],
           "type": "string"
         },
         "payload": {
@@ -709,6 +804,11 @@
     "plugin_sources_file": {
       "additionalProperties": false,
       "description": "file plugin (ABI v1); capabilities: pull, finite",
+      "examples": [
+        {
+          "path": "logs/*.log"
+        }
+      ],
       "properties": {
         "clean_removed": {
           "default": true,
@@ -804,6 +904,9 @@
         },
         "path": {
           "description": "glob (*, ?, [...]) of files to tail; one message per line",
+          "examples": [
+            "logs/*.log"
+          ],
           "minLength": 1,
           "type": "string"
         },
@@ -831,6 +934,11 @@
     "plugin_sources_http_server": {
       "additionalProperties": false,
       "description": "http_server plugin (ABI v1)",
+      "examples": [
+        {
+          "listen": "127.0.0.1:8080"
+        }
+      ],
       "properties": {
         "listen": {
           "description": "host:port to listen on",
@@ -854,6 +962,16 @@
     "plugin_sources_kafka": {
       "additionalProperties": false,
       "description": "kafka plugin (ABI v1)",
+      "examples": [
+        {
+          "brokers": [
+            "localhost:9092"
+          ],
+          "topics": [
+            "events"
+          ]
+        }
+      ],
       "properties": {
         "brokers": {
           "description": "Kafka broker addresses",
@@ -885,6 +1003,13 @@
     "plugin_sources_sql": {
       "additionalProperties": false,
       "description": "sql plugin (ABI v1); capabilities: pull",
+      "examples": [
+        {
+          "driver": "postgres",
+          "dsn": "postgres://user:pass@localhost:5432/app",
+          "query": "SELECT id FROM events"
+        }
+      ],
       "properties": {
         "args": {
           "description": "named argument bindings; values may reference ${parameters.x}",
@@ -945,6 +1070,9 @@
         },
         "query": {
           "description": "base query; :name placeholders bind args; key columns must be selected",
+          "examples": [
+            "SELECT id FROM events"
+          ],
           "minLength": 1,
           "type": "string"
         }
@@ -959,6 +1087,13 @@
     "plugin_transforms_fields": {
       "additionalProperties": false,
       "description": "fields plugin (ABI v1); capabilities: explain-safe",
+      "examples": [
+        {
+          "from_meta": [
+            "host"
+          ]
+        }
+      ],
       "properties": {
         "fields": {
           "description": "static fields written into the payload (${VAR}/${constants.x} substituted at load)",
@@ -973,6 +1108,9 @@
         },
         "wrap_field": {
           "description": "when the payload is NOT an object, wrap it as {wrap_field: payload} before applying from_meta/fields (e.g. msg for raw text and stack traces); no effect on object payloads",
+          "examples": [
+            "msg"
+          ],
           "type": "string"
         }
       },
@@ -980,16 +1118,27 @@
     },
     "plugin_transforms_script": {
       "description": "script plugin (ABI v1); capabilities: explain-safe",
+      "examples": [
+        "payload.total = payload.price * payload.qty"
+      ],
       "type": "string"
     },
     "plugin_transforms_split": {
       "additionalProperties": false,
       "description": "split plugin (ABI v1); capabilities: explain-safe",
+      "examples": [
+        {}
+      ],
       "type": "object"
     },
     "plugin_transforms_wasm": {
       "additionalProperties": false,
       "description": "wasm plugin (ABI v1)",
+      "examples": [
+        {
+          "module": "transform.wasm"
+        }
+      ],
       "properties": {
         "allow": {
           "description": "capability allowlist; known: log",

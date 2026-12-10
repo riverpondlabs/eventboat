@@ -1,4 +1,10 @@
 {
+  "examples": [
+    {
+      "descriptor_set": "metrics.descr",
+      "message": "eventboat.example.Metric"
+    }
+  ],
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "type": "object",
   "required": ["descriptor_set", "message"],

@@ -31,7 +31,12 @@ transforms). An optional `registry.WithDescription("...")` (forwarded by the
 public `plugin.Register*` wrappers) attaches the one-line summary that
 `eventboat plugin catalog`, the Admin/MCP catalog and the generated
 [plugin reference](../plugin-reference.md) show; a plugin without one still
-works and simply has no summary.
+works and simply has no summary. `registry.WithExample(config)` does the
+same for a minimal config block: registration validates it against the
+plugin's schema (an invalid example is a registration error, so the catalog
+can never advertise a config that will not load), embeds it as the schema's
+root `examples`, and the reference page renders it as a copyable YAML block.
+Field-level samples use the struct tag `schema:"examples=a|b"`.
 
 ### Plugin-name-as-key
 

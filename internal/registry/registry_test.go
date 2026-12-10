@@ -226,3 +226,32 @@ func TestDescriptionRidesCatalog(t *testing.T) {
 		t.Errorf("catalog descriptions = %+v", c)
 	}
 }
+
+func TestExamplesValidatedAndCarried(t *testing.T) {
+	r := New()
+	noopSrc := func(map[string]any) (Source, error) { return nil, nil }
+	if err := r.RegisterSource("ex", 1, okSchema, nil, noopSrc,
+		WithExample(map[string]any{"path": "input.jsonl"})); err != nil {
+		t.Fatal(err)
+	}
+	m, ok := r.LookupSource("ex")
+	if !ok || len(m.Examples) != 1 {
+		t.Fatalf("lookup = %+v, %v", m, ok)
+	}
+	if !strings.Contains(m.Schema, `"examples"`) {
+		t.Errorf("schema root lost the example: %s", m.Schema)
+	}
+	if c := r.Catalog(); len(c.Sources) != 1 || len(c.Sources[0].Examples) != 1 {
+		t.Errorf("catalog = %+v", c.Sources)
+	}
+
+	// An example the schema rejects fails registration instead of shipping
+	// documentation for a config that cannot load.
+	if err := r.RegisterSink("bad", 1, okSchema, func(map[string]any) (Sink, error) { return nil, nil }, WithExample(map[string]any{"nope": true})); err == nil {
+		t.Error("schema-invalid example accepted")
+	}
+	// Non-JSON values cannot ride the catalog.
+	if err := r.RegisterSink("badjson", 1, okSchema, func(map[string]any) (Sink, error) { return nil, nil }, WithExample(map[string]any{"path": make(chan int)})); err == nil {
+		t.Error("non-JSON example accepted")
+	}
+}

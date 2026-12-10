@@ -17,7 +17,7 @@ import (
 )
 
 type victorialogsSinkConfig struct {
-	URL          string `json:"url" schema:"minLen=1,desc=VictoriaLogs base URL; the sink POSTs to <url>/insert/jsonline"`
+	URL          string `json:"url" schema:"minLen=1,examples=http://localhost:9428/insert/jsonline,desc=VictoriaLogs base URL; the sink POSTs to <url>/insert/jsonline"`
 	StreamFields string `json:"stream_fields" schema:"optional,desc=_stream_fields query parameter (e.g. host,app): the fields that identify the log stream"`
 	TimeField    string `json:"time_field" schema:"optional,desc=_time_field query parameter: the JSON field carrying the event timestamp"`
 	MsgField     string `json:"msg_field" schema:"optional,desc=_msg_field query parameter: the JSON field carrying the log message"`
@@ -76,7 +76,7 @@ func registerVictoriaLogsSink(reg *registry.Registry) error {
 			projectID:    c.ProjectID,
 			maxLineBytes: maxLineBytes,
 		}, nil
-	}, registry.WithDescription("Ships messages to VictoriaLogs through its JSON line ingestion API."))
+	}, registry.WithDescription("Ships messages to VictoriaLogs through its JSON line ingestion API."), registry.WithExample(map[string]any{"url": "http://localhost:9428/insert/jsonline"}))
 }
 
 // victorialogsSink ships one batch as one POST to VictoriaLogs' JSON-line

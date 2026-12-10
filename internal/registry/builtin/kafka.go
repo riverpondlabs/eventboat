@@ -19,7 +19,7 @@ type kafkaSourceConfig struct {
 func registerKafkaSource(reg *registry.Registry) error {
 	return registry.RegisterSourceT(reg, "kafka", 1, nil, func(c kafkaSourceConfig) (registry.Source, error) {
 		return &kafkaSource{brokers: c.Brokers, topics: c.Topics, group: c.GroupID}, nil
-	}, registry.WithDescription("Consumes Kafka topics in a consumer group; offsets commit after processing."))
+	}, registry.WithDescription("Consumes Kafka topics in a consumer group; offsets commit after processing."), registry.WithExample(map[string]any{"brokers": []any{"localhost:9092"}, "topics": []any{"events"}}))
 }
 
 // kafkaSource consumes Kafka topics with kafka-go. Offsets are committed only
@@ -130,7 +130,7 @@ func registerKafkaSink(reg *registry.Registry) error {
 			RequiredAcks: kafka.RequireOne,
 			BatchSize:    1, // engine owns batching
 		}}, nil
-	}, registry.WithDescription("Writes engine-encoded messages to a Kafka topic."))
+	}, registry.WithDescription("Writes engine-encoded messages to a Kafka topic."), registry.WithExample(map[string]any{"brokers": []any{"localhost:9092"}, "topic": "events"}))
 }
 
 type kafkaSink struct {

@@ -230,7 +230,10 @@ func reserved(name string) bool { return schema.Reserved(name) }
 // wrappers.
 type Option func(*descriptor)
 
-type descriptor struct{ description string }
+type descriptor struct {
+	description string
+	examples    []any
+}
 
 // WithDescription attaches a one-line summary of what the plugin does. It
 // rides the catalog, `eventboat plugin catalog`, the MCP/Admin catalog and
@@ -238,6 +241,20 @@ type descriptor struct{ description string }
 // validation: it never affects whether a config loads.
 func WithDescription(text string) Option {
 	return func(d *descriptor) { d.description = strings.TrimSpace(text) }
+}
+
+// WithExample attaches one minimal config block for the plugin. Registration
+// validates it against the plugin's own schema and embeds it as the schema's
+// root `examples`, so an agent or IDE sees a working block instead of
+// inferring one from field types (gap G9). Invalid examples fail
+// registration: documentation must not describe a config that cannot load.
+func WithExample(cfg any) Option {
+	return func(d *descriptor) { d.examples = append(d.examples, cfg) }
+}
+
+// WithExamples attaches several example blocks.
+func WithExamples(cfgs ...any) Option {
+	return func(d *descriptor) { d.examples = append(d.examples, cfgs...) }
 }
 
 func describe(opts []Option) descriptor {
@@ -250,6 +267,55 @@ func describe(opts []Option) descriptor {
 	return d
 }
 
+// prepareSchema embeds registration examples in the schema root, compiles the
+// result and validates every example against it. The returned schema text is
+// the canonical one (catalog, `plugin schema`, whole-document schema).
+func prepareSchema(compileName, schema string, d descriptor) (string, *jsonschema.Schema, error) {
+	if len(d.examples) > 0 {
+		var err error
+		schema, err = addSchemaExamples(schema, d.examples)
+		if err != nil {
+			return "", nil, fmt.Errorf("%s: %w", compileName, err)
+		}
+	}
+	compiled, err := compileSchema(compileName, schema)
+	if err != nil {
+		return "", nil, err
+	}
+	for i, example := range d.examples {
+		if err := validate(compiled, compileName, example); err != nil {
+			return "", nil, fmt.Errorf("%s: example %d does not validate: %w", compileName, i+1, err)
+		}
+	}
+	return schema, compiled, nil
+}
+
+// addSchemaExamples splices an `examples` member into the schema's root
+// object instead of re-marshaling the document: the generated schema keeps
+// its insertion order and indentation, so committed goldens and the
+// whole-document schema show a reviewable diff (only the examples lines
+// change). The input has already passed JSON validation by construction.
+func addSchemaExamples(schema string, examples []any) (string, error) {
+	payload, err := json.MarshalIndent(examples, "  ", "  ")
+	if err != nil {
+		return "", fmt.Errorf("encode examples: %w", err)
+	}
+	trimmed := strings.TrimSpace(schema)
+	if !strings.HasPrefix(trimmed, "{") || !strings.HasSuffix(trimmed, "}") {
+		return "", fmt.Errorf("schema root is not a JSON object")
+	}
+	body := strings.TrimSuffix(strings.TrimPrefix(trimmed, "{"), "}")
+	if body == "" {
+		return "{\"examples\": " + string(payload) + "}", nil
+	}
+	if strings.HasPrefix(body, "\n") {
+		// Multi-line schema: keep the original newline/indentation and add
+		// the member first, with its payload indented under the key.
+		return "{\n  \"examples\": " + string(payload) + "," + body + "}", nil
+	}
+	return "{\"examples\": " + string(payload) + "," + body + "}", nil
+}
+
 type sourceEntry struct {
 	name         string
 	version      int
@@ -257,6 +323,7 @@ type sourceEntry struct {
 	compiled     *jsonschema.Schema
 	capabilities []string
 	description  string
+	examples     []any
 	factory      func(cfg map[string]any) (Source, error)
 }
 
@@ -267,6 +334,7 @@ type transformEntry struct {
 	compiled     *jsonschema.Schema
 	capabilities []string
 	description  string
+	examples     []any
 	factory      func(cfg any, dir string) (Transform, error)
 }
 
@@ -276,6 +344,7 @@ type sinkEntry struct {
 	schema      string
 	compiled    *jsonschema.Schema
 	description string
+	examples    []any
 	factory     func(cfg map[string]any) (Sink, error)
 }
 
@@ -285,6 +354,7 @@ type codecEntry struct {
 	schema      string
 	compiled    *jsonschema.Schema
 	description string
+	examples    []any
 	factory     func(cfg map[string]any, dir string) (Codec, error)
 }
 
@@ -343,7 +413,8 @@ func (r *Registry) RegisterSource(name string, version int, schema string, capab
 	if factory == nil {
 		return fmt.Errorf("plugin %q: nil factory", name)
 	}
-	compiled, err := compileSchema("source/"+name, schema)
+	d := describe(opts)
+	schema, compiled, err := prepareSchema("source/"+name, schema, d)
 	if err != nil {
 		return err
 	}
@@ -352,8 +423,7 @@ func (r *Registry) RegisterSource(name string, version int, schema string, capab
 	if _, dup := r.sources[name]; dup {
 		return fmt.Errorf("source plugin %q already registered", name)
 	}
-	d := describe(opts)
-	r.sources[name] = &sourceEntry{name: name, version: version, schema: schema, compiled: compiled, capabilities: capabilities, description: d.description, factory: factory}
+	r.sources[name] = &sourceEntry{name: name, version: version, schema: schema, compiled: compiled, capabilities: capabilities, description: d.description, examples: d.examples, factory: factory}
 	return nil
 }
 
@@ -379,7 +449,8 @@ func (r *Registry) RegisterTransform(name string, version int, schema string, ca
 	if factory == nil {
 		return fmt.Errorf("transform %q: nil factory", name)
 	}
-	compiled, err := compileSchema("transform/"+name, schema)
+	d := describe(opts)
+	schema, compiled, err := prepareSchema("transform/"+name, schema, d)
 	if err != nil {
 		return err
 	}
@@ -388,8 +459,7 @@ func (r *Registry) RegisterTransform(name string, version int, schema string, ca
 	if _, dup := r.transforms[name]; dup {
 		return fmt.Errorf("transform plugin %q already registered", name)
 	}
-	d := describe(opts)
-	r.transforms[name] = &transformEntry{name: name, version: version, schema: schema, compiled: compiled, capabilities: capabilities, description: d.description, factory: factory}
+	r.transforms[name] = &transformEntry{name: name, version: version, schema: schema, compiled: compiled, capabilities: capabilities, description: d.description, examples: d.examples, factory: factory}
 	return nil
 }
 
@@ -404,7 +474,8 @@ func (r *Registry) RegisterSink(name string, version int, schema string, factory
 	if factory == nil {
 		return fmt.Errorf("plugin %q: nil factory", name)
 	}
-	compiled, err := compileSchema("sink/"+name, schema)
+	d := describe(opts)
+	schema, compiled, err := prepareSchema("sink/"+name, schema, d)
 	if err != nil {
 		return err
 	}
@@ -413,8 +484,7 @@ func (r *Registry) RegisterSink(name string, version int, schema string, factory
 	if _, dup := r.sinks[name]; dup {
 		return fmt.Errorf("sink plugin %q already registered", name)
 	}
-	d := describe(opts)
-	r.sinks[name] = &sinkEntry{name: name, version: version, schema: schema, compiled: compiled, description: d.description, factory: factory}
+	r.sinks[name] = &sinkEntry{name: name, version: version, schema: schema, compiled: compiled, description: d.description, examples: d.examples, factory: factory}
 	return nil
 }
 
@@ -437,7 +507,8 @@ func (r *Registry) RegisterCodec(name string, version int, schema string, factor
 	if factory == nil {
 		return fmt.Errorf("codec %q: nil factory", name)
 	}
-	compiled, err := compileSchema("codec/"+name, schema)
+	d := describe(opts)
+	schema, compiled, err := prepareSchema("codec/"+name, schema, d)
 	if err != nil {
 		return err
 	}
@@ -446,8 +517,7 @@ func (r *Registry) RegisterCodec(name string, version int, schema string, factor
 	if _, dup := r.codecs[name]; dup {
 		return fmt.Errorf("codec %q already registered", name)
 	}
-	d := describe(opts)
-	r.codecs[name] = &codecEntry{name: name, version: version, schema: schema, compiled: compiled, description: d.description, factory: factory}
+	r.codecs[name] = &codecEntry{name: name, version: version, schema: schema, compiled: compiled, description: d.description, examples: d.examples, factory: factory}
 	return nil
 }
 
@@ -459,7 +529,7 @@ func (r *Registry) LookupSource(name string) (*SourceMeta, bool) {
 	if !ok {
 		return nil, false
 	}
-	return &SourceMeta{Name: e.name, Version: e.version, Schema: e.schema, Capabilities: e.capabilities, Description: e.description}, true
+	return &SourceMeta{Name: e.name, Version: e.version, Schema: e.schema, Capabilities: e.capabilities, Description: e.description, Examples: e.examples}, true
 }
 
 // NewSource instantiates a source plugin after validating cfg against its schema.
@@ -487,7 +557,7 @@ func (r *Registry) LookupTransform(name string) (*TransformMeta, bool) {
 	if !ok {
 		return nil, false
 	}
-	return &TransformMeta{Name: e.name, Version: e.version, Schema: e.schema, Capabilities: e.capabilities, Description: e.description}, true
+	return &TransformMeta{Name: e.name, Version: e.version, Schema: e.schema, Capabilities: e.capabilities, Description: e.description, Examples: e.examples}, true
 }
 
 // NewTransform instantiates a transform plugin after validating cfg against
@@ -515,7 +585,7 @@ func (r *Registry) LookupSink(name string) (*SinkMeta, bool) {
 	if !ok {
 		return nil, false
 	}
-	return &SinkMeta{Name: e.name, Version: e.version, Schema: e.schema, Description: e.description}, true
+	return &SinkMeta{Name: e.name, Version: e.version, Schema: e.schema, Description: e.description, Examples: e.examples}, true
 }
 
 // NewSink instantiates a sink plugin after validating cfg against its schema.
@@ -563,7 +633,7 @@ func (r *Registry) LookupCodec(name string) (*CodecMeta, bool) {
 	if !ok {
 		return nil, false
 	}
-	return &CodecMeta{Name: e.name, Version: e.version, Schema: e.schema, Description: e.description}, true
+	return &CodecMeta{Name: e.name, Version: e.version, Schema: e.schema, Description: e.description, Examples: e.examples}, true
 }
 
 // SourceMeta describes a registered source (for catalog output).
@@ -573,6 +643,7 @@ type SourceMeta struct {
 	Description  string   `json:"description,omitempty"`
 	Schema       string   `json:"schema"`
 	Capabilities []string `json:"capabilities,omitempty"`
+	Examples     []any    `json:"examples,omitempty"`
 }
 
 // TransformMeta describes a registered transform (for catalog output).
@@ -582,6 +653,7 @@ type TransformMeta struct {
 	Description  string   `json:"description,omitempty"`
 	Schema       string   `json:"schema"`
 	Capabilities []string `json:"capabilities,omitempty"`
+	Examples     []any    `json:"examples,omitempty"`
 }
 
 // SinkMeta describes a registered sink (for catalog output).
@@ -590,6 +662,7 @@ type SinkMeta struct {
 	Version     int    `json:"version"`
 	Description string `json:"description,omitempty"`
 	Schema      string `json:"schema"`
+	Examples    []any  `json:"examples,omitempty"`
 }
 
 // CodecMeta describes a registered codec (for catalog output and the
@@ -599,6 +672,7 @@ type CodecMeta struct {
 	Version     int    `json:"version"`
 	Description string `json:"description,omitempty"`
 	Schema      string `json:"schema"`
+	Examples    []any  `json:"examples,omitempty"`
 }
 
 // Catalog lists registered plugins grouped by section, sorted by name.
@@ -614,16 +688,16 @@ func (r *Registry) Catalog() Catalog {
 	defer r.mu.RUnlock()
 	c := Catalog{}
 	for _, e := range r.sources {
-		c.Sources = append(c.Sources, SourceMeta{Name: e.name, Version: e.version, Description: e.description, Schema: e.schema, Capabilities: e.capabilities})
+		c.Sources = append(c.Sources, SourceMeta{Name: e.name, Version: e.version, Description: e.description, Schema: e.schema, Capabilities: e.capabilities, Examples: e.examples})
 	}
 	for _, e := range r.transforms {
-		c.Transforms = append(c.Transforms, TransformMeta{Name: e.name, Version: e.version, Description: e.description, Schema: e.schema, Capabilities: e.capabilities})
+		c.Transforms = append(c.Transforms, TransformMeta{Name: e.name, Version: e.version, Description: e.description, Schema: e.schema, Capabilities: e.capabilities, Examples: e.examples})
 	}
 	for _, e := range r.sinks {
-		c.Sinks = append(c.Sinks, SinkMeta{Name: e.name, Version: e.version, Description: e.description, Schema: e.schema})
+		c.Sinks = append(c.Sinks, SinkMeta{Name: e.name, Version: e.version, Description: e.description, Schema: e.schema, Examples: e.examples})
 	}
 	for _, e := range r.codecs {
-		c.Codecs = append(c.Codecs, CodecMeta{Name: e.name, Version: e.version, Description: e.description, Schema: e.schema})
+		c.Codecs = append(c.Codecs, CodecMeta{Name: e.name, Version: e.version, Description: e.description, Schema: e.schema, Examples: e.examples})
 	}
 	sort.Slice(c.Sources, func(i, j int) bool { return c.Sources[i].Name < c.Sources[j].Name })
 	sort.Slice(c.Transforms, func(i, j int) bool { return c.Transforms[i].Name < c.Transforms[j].Name })

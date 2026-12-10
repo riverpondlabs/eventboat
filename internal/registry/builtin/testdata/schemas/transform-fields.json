@@ -1,4 +1,11 @@
 {
+  "examples": [
+    {
+      "from_meta": [
+        "host"
+      ]
+    }
+  ],
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "type": "object",
   "properties": {
@@ -15,6 +22,7 @@
     },
     "wrap_field": {
       "type": "string",
+      "examples": ["msg"],
       "description": "when the payload is NOT an object, wrap it as {wrap_field: payload} before applying from_meta/fields (e.g. msg for raw text and stack traces); no effect on object payloads"
     }
   },

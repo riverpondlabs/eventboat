@@ -12,6 +12,14 @@ hygiene findings.
 
 ### Added
 
+- **Examples in plugin schemas**: config structs accept an
+  `examples=a|b` schema tag on scalar fields, and registrations accept
+  `registry.WithExample(config)` for a minimal block. Registration validates
+  every example against the plugin's own schema and embeds it as the
+  schema's root `examples`; the catalog (`plugin catalog --json`,
+  `/admin/catalog.json`, MCP) exposes the same list, and the generated
+  plugin reference renders the block as copyable YAML. An invalid example
+  fails registration rather than documenting a config that cannot load.
 - **Plugin summaries and a generated reference page**: registrations accept
   optional `registry.WithDescription("...")` metadata (forwarded by the
   public `plugin.Register*` wrappers); the builtins all carry one. The

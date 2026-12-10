@@ -18,7 +18,7 @@ type fileSinkConfig struct {
 func registerFileSink(reg *registry.Registry) error {
 	return registry.RegisterSinkT(reg, "file", 1, func(c fileSinkConfig) (registry.Sink, error) {
 		return &fileSink{path: c.Path}, nil
-	}, registry.WithDescription("Appends engine-encoded messages to a file, one per line."))
+	}, registry.WithDescription("Appends engine-encoded messages to a file, one per line."), registry.WithExample(map[string]any{"path": "out.jsonl"}))
 }
 
 // fileSink appends each message as one line (the engine-encoded bytes plus a
@@ -75,7 +75,7 @@ type dropSinkConfig struct{}
 func registerDropSink(reg *registry.Registry) error {
 	return registry.RegisterSinkT(reg, "drop", 1, func(c dropSinkConfig) (registry.Sink, error) {
 		return &dropSink{}, nil
-	}, registry.WithDescription("Discards every message; a terminal no-op edge."))
+	}, registry.WithDescription("Discards every message; a terminal no-op edge."), registry.WithExample(map[string]any{}))
 }
 
 // dropSink discards every message: the explicit "send to /dev/null" edge.

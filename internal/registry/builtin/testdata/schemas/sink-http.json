@@ -1,10 +1,17 @@
 {
+  "examples": [
+    {
+      "url": "https://example.com/ingest"
+    }
+  ],
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "type": "object",
   "required": ["url"],
   "properties": {
     "url": {
-      "type": "string"
+      "type": "string",
+      "examples": ["https://example.com/ingest"],
+      "description": "target URL; must be absolute"
     },
     "timeout_ms": {
       "type": "integer",

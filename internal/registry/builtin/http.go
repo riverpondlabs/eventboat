@@ -21,7 +21,7 @@ type httpServerSourceConfig struct {
 func registerHTTPServerSource(reg *registry.Registry) error {
 	return registry.RegisterSourceT(reg, "http_server", 1, nil, func(c httpServerSourceConfig) (registry.Source, error) {
 		return &httpServerSource{listen: c.Listen, path: c.Path, maxBody: c.MaxBodyByte}, nil
-	}, registry.WithDescription("Accepts events over HTTP POST and acknowledges acceptance for spooling."))
+	}, registry.WithDescription("Accepts events over HTTP POST and acknowledges acceptance for spooling."), registry.WithExample(map[string]any{"listen": "127.0.0.1:8080"}))
 }
 
 // httpServerSource receives events over HTTP POST. There is no offset to
@@ -95,7 +95,7 @@ func (s *httpServerSource) Commit(ctx context.Context, throughSrcSeq int64) ([]b
 func (s *httpServerSource) Close() error { return nil }
 
 type httpSinkConfig struct {
-	URL       string            `json:"url"`
+	URL       string            `json:"url" schema:"examples=https://example.com/ingest,desc=target URL; must be absolute"`
 	TimeoutMS int               `json:"timeout_ms" schema:"min=1,default=10000"`
 	Headers   map[string]string `json:"headers" schema:"optional"`
 }
@@ -114,7 +114,7 @@ func registerHTTPSink(reg *registry.Registry) error {
 			client:  &http.Client{Timeout: time.Duration(c.TimeoutMS) * time.Millisecond},
 			headers: headers,
 		}, nil
-	}, registry.WithDescription("POSTs engine-encoded messages to an HTTP endpoint with batching."))
+	}, registry.WithDescription("POSTs engine-encoded messages to an HTTP endpoint with batching."), registry.WithExample(map[string]any{"url": "https://example.com/ingest"}))
 }
 
 // httpSink POSTs each message separately (per delivery policy retries are
