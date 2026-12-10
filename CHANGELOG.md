@@ -12,6 +12,17 @@ hygiene findings.
 
 ### Added
 
+- **Class-based delivery retries**: edge `delivery` gains `retry_on`, a list
+  of sink failure classes (`timeout`, `connection`, `rate_limited`,
+  `unavailable`, `rejected`, `other`). A failure whose class is not listed
+  dead-letters immediately instead of resending the same payload; omitting
+  the field retries every class, as before. The builtin HTTP sink and the
+  VictoriaLogs sink classify status codes (408/429/5xx/other 4xx) and
+  transport errors (deadline vs connection); VictoriaLogs' own payload
+  validation is `rejected`. Third-party plugins report `other`. A mixed sink
+  batch retries the union of its edges' classes (one edge without `retry_on`
+  keeps retry-all), and `explain` prints `retry_on` per edge and the batch
+  rule.
 - **Pipeline namespaces**: `metadata.namespace` (optional, same character
   rules as `metadata.name`) qualifies the deployment identity as
   `namespace/name`. The qualified key names the deployed file

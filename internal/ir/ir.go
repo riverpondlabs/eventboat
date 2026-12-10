@@ -66,6 +66,7 @@ type Edge struct {
 	TimeoutMs     int
 	MaxIntervalMs int
 	Jitter        string
+	RetryOn       []string // delivery failure classes allowed to retry; empty = all
 	BufferMax     int
 }
 
@@ -260,6 +261,7 @@ func buildPipeline(cfg *config.Pipeline, reg *registry.Registry, starOpts starho
 				TimeoutMs:     edgeDefaults.Delivery.TimeoutMs,
 				MaxIntervalMs: edgeDefaults.Delivery.MaxIntervalMs,
 				Jitter:        edgeDefaults.Delivery.Jitter,
+				RetryOn:       edgeDefaults.Delivery.RetryOn,
 				BufferMax:     edgeDefaults.Buffer.MaxEvents,
 			}
 			whenText := ce.When
@@ -299,6 +301,7 @@ func buildPipeline(cfg *config.Pipeline, reg *registry.Registry, starOpts starho
 				e.TimeoutMs = ce.Delivery.TimeoutMs
 				e.MaxIntervalMs = ce.Delivery.MaxIntervalMs
 				e.Jitter = ce.Delivery.Jitter
+				e.RetryOn = ce.Delivery.RetryOn
 			}
 			if ce.Required != nil {
 				e.Required = *ce.Required

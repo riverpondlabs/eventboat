@@ -9,6 +9,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/riverpondlabs/eventboat/internal/delivery"
 	"github.com/riverpondlabs/eventboat/internal/registry"
 )
 
@@ -131,7 +132,7 @@ func (s *httpSink) Write(ctx context.Context, msgs []registry.Message) error {
 		body := encodedBytes(m)
 		req, err := http.NewRequestWithContext(ctx, http.MethodPost, s.url, strings.NewReader(string(body)))
 		if err != nil {
-			return fmt.Errorf("http sink: %w", err)
+			return delivery.Classify(fmt.Errorf("http sink: %w", err), delivery.Rejected)
 		}
 		req.Header.Set("Content-Type", "application/json")
 		req.Header.Set("X-Eventboat-Message-Id", m.ID)
@@ -140,12 +141,12 @@ func (s *httpSink) Write(ctx context.Context, msgs []registry.Message) error {
 		}
 		resp, err := s.client.Do(req)
 		if err != nil {
-			return fmt.Errorf("http sink: %w", err)
+			return delivery.Classify(fmt.Errorf("http sink: %w", err), delivery.KindForTransport(err))
 		}
 		io.Copy(io.Discard, resp.Body) //nolint:errcheck
 		resp.Body.Close()              //nolint:errcheck
 		if resp.StatusCode >= 300 {
-			return &statusError{code: resp.StatusCode}
+			return delivery.Classify(&statusError{code: resp.StatusCode}, delivery.KindForStatus(resp.StatusCode))
 		}
 	}
 	return nil

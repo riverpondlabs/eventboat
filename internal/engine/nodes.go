@@ -7,6 +7,7 @@ import (
 	"math/rand/v2"
 	"time"
 
+	"github.com/riverpondlabs/eventboat/internal/delivery"
 	"github.com/riverpondlabs/eventboat/internal/ir"
 	"github.com/riverpondlabs/eventboat/internal/registry"
 	"github.com/riverpondlabs/eventboat/internal/store"
@@ -203,6 +204,8 @@ func (e *Engine) writeBatch(node *ir.Node, sink registry.Sink, insts []*instance
 	policy := deliveryPolicy{backoff: "exponential"}
 	backoffMixed := false
 	timeoutMs := 0
+	retryAll := false
+	retryClasses := map[delivery.Kind]bool{}
 	for _, inst := range insts {
 		m := inst.msg
 		if m.Decoded != nil {
@@ -239,6 +242,17 @@ func (e *Engine) writeBatch(node *ir.Node, sink registry.Sink, insts []*instance
 			} else if policy.backoff != inst.via.Backoff {
 				backoffMixed = true
 			}
+			if len(inst.via.RetryOn) == 0 {
+				// An edge without retry_on keeps the historical retry-all
+				// rule, and a mixed batch takes the most permissive rule.
+				retryAll = true
+			} else {
+				for _, class := range inst.via.RetryOn {
+					retryClasses[delivery.Kind(class)] = true
+				}
+			}
+		} else {
+			retryAll = true
 		}
 		batch = append(batch, ready{inst: inst, msg: m})
 	}
@@ -247,6 +261,9 @@ func (e *Engine) writeBatch(node *ir.Node, sink registry.Sink, insts []*instance
 	}
 	if backoffMixed || policy.backoff == "" {
 		policy.backoff = "exponential"
+	}
+	if !retryAll && len(retryClasses) > 0 {
+		policy.retryOn = retryClasses
 	}
 	timeout := e.Opts.DefaultTimeout
 	if timeoutMs > 0 {
@@ -278,6 +295,15 @@ func (e *Engine) writeBatch(node *ir.Node, sink registry.Sink, insts []*instance
 			return
 		}
 		lastErr = werr
+		if policy.retryOn != nil && !policy.retryOn[delivery.KindOf(werr)] {
+			// The edge does not retry this class: sending the same payload
+			// again would only repeat the failure.
+			break
+		}
+	}
+	reason := "delivery: sink write failed after retries: " + lastErr.Error()
+	if policy.retryOn != nil && !policy.retryOn[delivery.KindOf(lastErr)] {
+		reason = fmt.Sprintf("delivery: sink write failed (class %s is not in retry_on): %v", delivery.KindOf(lastErr), lastErr)
 	}
 	for _, r := range batch {
 		if r.inst.via != nil && !r.inst.via.Required {
@@ -290,7 +316,7 @@ func (e *Engine) writeBatch(node *ir.Node, sink registry.Sink, insts []*instance
 		// guardrail refusal (victorialogs encoded-line checks) must be
 		// triageable from the DLQ row alone, not inferred from "delivery
 		// failed".
-		e.deadLetter(r.inst, node.Name, store.DLClassDelivery, "delivery: sink write failed after retries: "+lastErr.Error(), "")
+		e.deadLetter(r.inst, node.Name, store.DLClassDelivery, reason, "")
 	}
 }
 
@@ -388,6 +414,10 @@ type deliveryPolicy struct {
 	backoff     string
 	maxInterval time.Duration
 	jitter      string
+	// retryOn restricts retries to these sink failure classes; nil retries
+	// every class (the historical rule). Only sink writes consult it —
+	// transform failures are classified by a different taxonomy.
+	retryOn map[delivery.Kind]bool
 }
 
 func (e *Engine) deliveryOf(edge *ir.Edge) deliveryPolicy {

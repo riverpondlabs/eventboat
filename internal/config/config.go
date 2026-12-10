@@ -312,6 +312,10 @@ type Delivery struct {
 	// Jitter is "none" (default) or "full": full picks a uniform delay in
 	// [0, computed], so retrying clients do not synchronize.
 	Jitter string
+	// RetryOn restricts which sink failure classes are retried (delivery.Kind
+	// values). Empty means every class is retried — the historical rule.
+	// Unclassified plugin failures are "other"; list it to keep retrying them.
+	RetryOn []string
 }
 
 // Batch configures the engine-owned sink batcher.

@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/riverpondlabs/eventboat/internal/delivery"
 	"github.com/riverpondlabs/eventboat/internal/registry"
 )
 
@@ -93,10 +94,11 @@ func registerVictoriaLogsSink(reg *registry.Registry) error {
 //     violation becomes a delivery error and the batch dead-letters visibly
 //     instead of being committed while VL drops the line.
 //   - 4xx (VL only returns one when EVERY line in the batch is unparseable)
-//     is permanent. The sink still returns a plain error: the edge's delivery
-//     retry policy exhausts and the batch dead-letters — re-sending cannot
-//     help — and no new engine error type is invented for it.
-//   - 5xx / network error / timeout are transient: VL applies pushback instead
+//     is permanent: the error is classified `rejected` (429 stays
+//     `rate_limited`), so an edge with a narrow `delivery.retry_on` dead
+//     letters immediately instead of repeating the same bad payload.
+//   - 5xx / network error / timeout are transient and classified
+//     `unavailable` / `connection` / `timeout`: VL applies pushback instead
 //     of dropping while overloaded, and the blocked write is what drives
 //     engine backpressure (spool fills, the file source pauses reading).
 type victorialogsSink struct {
@@ -124,7 +126,7 @@ func (s *victorialogsSink) Write(ctx context.Context, msgs []registry.Message) e
 	for _, m := range msgs {
 		line := encodedBytes(m)
 		if err := s.validateLine(m, line); err != nil {
-			return err
+			return delivery.Classify(err, delivery.Rejected)
 		}
 		body = append(body, line...)
 		body = append(body, '\n')
@@ -133,17 +135,17 @@ func (s *victorialogsSink) Write(ctx context.Context, msgs []registry.Message) e
 		var buf bytes.Buffer
 		zw := gzip.NewWriter(&buf)
 		if _, err := zw.Write(body); err != nil {
-			return fmt.Errorf("victorialogs sink: gzip: %w", err)
+			return delivery.Classify(fmt.Errorf("victorialogs sink: gzip: %w", err), delivery.Rejected)
 		}
 		if err := zw.Close(); err != nil {
-			return fmt.Errorf("victorialogs sink: gzip: %w", err)
+			return delivery.Classify(fmt.Errorf("victorialogs sink: gzip: %w", err), delivery.Rejected)
 		}
 		body = buf.Bytes()
 	}
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, s.endpoint, bytes.NewReader(body))
 	if err != nil {
-		return fmt.Errorf("victorialogs sink: %w", err)
+		return delivery.Classify(fmt.Errorf("victorialogs sink: %w", err), delivery.Rejected)
 	}
 	req.Header.Set("Content-Type", "application/stream+json")
 	if s.gzip {
@@ -158,7 +160,7 @@ func (s *victorialogsSink) Write(ctx context.Context, msgs []registry.Message) e
 
 	resp, err := s.client.Do(req)
 	if err != nil {
-		return fmt.Errorf("victorialogs sink: %w", err)
+		return delivery.Classify(fmt.Errorf("victorialogs sink: %w", err), delivery.KindForTransport(err))
 	}
 	// Read a bounded prefix (it explains which line VL refused) and drain the
 	// rest so a keep-alive connection returns to the idle pool.
@@ -225,8 +227,9 @@ func lineFragment(line []byte) string {
 // vlStatusError renders a non-2xx ingest response, echoing VL's explanation
 // (bounded) so the dead-letter reason tells the operator which line was bad.
 func vlStatusError(code int, detail []byte) error {
+	err := fmt.Errorf("victorialogs sink: unexpected status %d", code)
 	if msg := strings.TrimSpace(string(detail)); msg != "" {
-		return fmt.Errorf("victorialogs sink: unexpected status %d: %s", code, msg)
+		err = fmt.Errorf("victorialogs sink: unexpected status %d: %s", code, msg)
 	}
-	return fmt.Errorf("victorialogs sink: unexpected status %d", code)
+	return delivery.Classify(err, delivery.KindForStatus(code))
 }

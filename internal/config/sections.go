@@ -5,6 +5,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/riverpondlabs/eventboat/internal/delivery"
 	"github.com/riverpondlabs/eventboat/internal/schema"
 )
 
@@ -631,10 +632,10 @@ func parseEdgeAttrs(file, container string, from *string, attrs map[string]any, 
 			})
 		} else {
 			for k := range dm {
-				if k != "retries" && k != "backoff" && k != "timeout_ms" && k != "max_interval_ms" && k != "jitter" {
+				if k != "retries" && k != "backoff" && k != "timeout_ms" && k != "max_interval_ms" && k != "jitter" && k != "retry_on" {
 					res.Diagnostics = append(res.Diagnostics, Diagnostic{
 						Severity: "error", Code: "cfg_unknown_field", File: file, Line: line,
-						Message: fmt.Sprintf("unknown delivery field %q", k), Hint: "allowed: retries, backoff, timeout_ms, max_interval_ms, jitter",
+						Message: fmt.Sprintf("unknown delivery field %q", k), Hint: "allowed: retries, backoff, timeout_ms, max_interval_ms, jitter, retry_on",
 					})
 				}
 			}
@@ -687,10 +688,69 @@ func parseEdgeAttrs(file, container string, from *string, attrs map[string]any, 
 					d.Jitter = v
 				}
 			}
+			if v, ok := dm["retry_on"]; ok {
+				d.RetryOn = parseRetryOn(v, file, line, res)
+			}
 			e.Delivery = d
 		}
 	}
 	return e
+}
+
+// parseRetryOn validates a delivery.retry_on list: a non-empty list of
+// delivery.Kind names, deduplicated in declaration order. Omitting the field
+// means "retry every class" (the historical rule); an explicit empty list is
+// rejected because it would silently disable retries entirely.
+func parseRetryOn(v any, file string, line int, res *Result) []string {
+	items, ok := v.([]any)
+	if !ok {
+		res.Diagnostics = append(res.Diagnostics, Diagnostic{
+			Severity: "error", Code: "cfg_delivery_retry_on", File: file, Line: line,
+			Message: "delivery.retry_on must be a list of failure classes",
+			Hint:    "e.g. retry_on: [timeout, connection, rate_limited, unavailable]",
+		})
+		return nil
+	}
+	if len(items) == 0 {
+		res.Diagnostics = append(res.Diagnostics, Diagnostic{
+			Severity: "error", Code: "cfg_delivery_retry_on", File: file, Line: line,
+			Message: "delivery.retry_on must list at least one class",
+			Hint:    "omit retry_on to retry every class; an empty list would disable retries",
+		})
+		return nil
+	}
+	allowed := make([]string, len(delivery.Kinds))
+	for i, k := range delivery.Kinds {
+		allowed[i] = string(k)
+	}
+	var out []string
+	seen := map[string]bool{}
+	for _, item := range items {
+		text, ok := item.(string)
+		if !ok {
+			res.Diagnostics = append(res.Diagnostics, Diagnostic{
+				Severity: "error", Code: "cfg_delivery_retry_on", File: file, Line: line,
+				Message: fmt.Sprintf("delivery.retry_on entries must be strings, got %T", item),
+				Hint:    "allowed: " + strings.Join(allowed, ", "),
+			})
+			continue
+		}
+		kind, ok := delivery.Parse(text)
+		if !ok {
+			res.Diagnostics = append(res.Diagnostics, Diagnostic{
+				Severity: "error", Code: "cfg_delivery_retry_on", File: file, Line: line,
+				Message: fmt.Sprintf("unknown delivery.retry_on class %q", text),
+				Hint:    "allowed: " + strings.Join(allowed, ", "),
+			})
+			continue
+		}
+		if seen[string(kind)] {
+			continue
+		}
+		seen[string(kind)] = true
+		out = append(out, string(kind))
+	}
+	return out
 }
 
 func asInt(v any, def int) int {

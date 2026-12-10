@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"sort"
 	"strings"
+
+	"github.com/riverpondlabs/eventboat/internal/delivery"
 )
 
 // This file builds the whole-document JSON Schema for a pipeline file. It is
@@ -561,7 +563,25 @@ func deliverySchema() map[string]any {
 			"timeout_ms":      intOrRef(1, "Per-attempt timeout in milliseconds."),
 			"max_interval_ms": intOrRef(0, "Cap on the computed backoff delay in milliseconds; 0 = the engine's 30s cap."),
 			"jitter":          enumOrRef("retry jitter", "none", "full"),
+			"retry_on":        retryOnSchema(),
 		},
+	}
+}
+
+// retryOnSchema lists the sink failure classes an edge may retry. The enum is
+// generated from delivery.Kinds so the schema, the loader and the engine
+// cannot drift; unclassified (third-party) failures are "other".
+func retryOnSchema() map[string]any {
+	kinds := make([]any, len(delivery.Kinds))
+	for i, k := range delivery.Kinds {
+		kinds[i] = string(k)
+	}
+	return map[string]any{
+		"type":        "array",
+		"description": "Sink failure classes allowed to retry. Omit to retry every class (the historical rule); unclassified plugin failures are \"other\".",
+		"items":       map[string]any{"type": "string", "enum": kinds},
+		"minItems":    1,
+		"uniqueItems": true,
 	}
 }
 

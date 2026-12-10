@@ -309,11 +309,26 @@ depends_on:
   audit:  null
 ```
 `delivery` carries `retries`, `backoff` (`exponential`/`constant`),
-`timeout_ms`, `max_interval_ms` and `jitter` (`none`/`full`). The cap bounds
-the computed delay (0 = the engine's 30s ceiling); full jitter then picks a
-uniform delay in `[0, computed]`, so retrying clients do not synchronize.
+`timeout_ms`, `max_interval_ms`, `jitter` (`none`/`full`) and `retry_on`.
+The cap bounds the computed delay (0 = the engine's 30s ceiling); full jitter
+then picks a uniform delay in `[0, computed]`, so retrying clients do not
+synchronize.
+
+`retry_on` narrows retries to sink failure classes: `timeout`, `connection`,
+`rate_limited`, `unavailable`, `rejected`, `other`. A failure whose class is
+not listed dead-letters immediately instead of repeating the same payload
+(the dead-letter reason names the class). Omit the field to retry every class
+— the historical rule — and never write an empty list, which the loader
+rejects. Builtin HTTP sinks classify status codes (408 `timeout`, 429
+`rate_limited`, 5xx `unavailable`, other 4xx `rejected`) and transport errors
+(deadline → `timeout`, other net errors → `connection`); a payload the sink
+itself refuses (VictoriaLogs jsonline validation) is `rejected`. Third-party
+gRPC plugins report `other` — include it to keep retrying them.
+
 A mixed sink batch takes the largest cap and jitter if any inbound edge asks
-for it; disagreeing backoff kinds fall back to `exponential`.
+for it, the union of the edges' `retry_on` classes (one edge without the field
+means retry-all for the batch), and disagreeing backoff kinds fall back to
+`exponential`.
 
 `edge_defaults` accepts only `delivery`, `required` and `buffer` — a global
 default predicate is a footgun and a default route is meaningless, so
@@ -401,8 +416,8 @@ source's declared decoder (the same codec instance the engine resolves — a
 `raw`/csv source is not fed JSON), each edge predicate is evaluated once per
 walk, every inbound edge of a sink is rendered with its own delivery policy
 plus the engine's mixed-batch rule (max retries, max explicit timeout, max
-interval, jitter if any edge requests it; the default timeout applies only
-when no edge in the batch sets one), and a
+interval, jitter if any edge requests it, the union of `retry_on` classes;
+the default timeout applies only when no edge in the batch sets one), and a
 `required: false` edge shows its terminal drop — the engine drops and commits
 the message instead of dead-lettering it. A wasm symbolic line shows the
 resolved per-invoke mode (`fast mode (no per-invoke kill switch)` when
@@ -502,6 +517,7 @@ Every diagnostic code that exists in the code, by emitting layer. Severity
 | `cfg_delivery_range` | error | `retries < 0`; `timeout_ms < 1`; `max_interval_ms < 0` |
 | `cfg_delivery_backoff` | error | `backoff` not `exponential`/`constant` |
 | `cfg_delivery_jitter` | error | `jitter` not `none`/`full` |
+| `cfg_delivery_retry_on` | error | `retry_on` not a non-empty list of known failure classes |
 | `cfg_decoder_type` | error | source `decoder` not a codec name string |
 | `cfg_encoder_type` | error | sink `encoder` not a codec name string |
 | `cfg_order_key_type` | error | sink `order_key` not a CEL string |

@@ -283,6 +283,23 @@
             }
           ]
         },
+        "retry_on": {
+          "description": "Sink failure classes allowed to retry. Omit to retry every class (the historical rule); unclassified plugin failures are \"other\".",
+          "items": {
+            "enum": [
+              "timeout",
+              "connection",
+              "rate_limited",
+              "unavailable",
+              "rejected",
+              "other"
+            ],
+            "type": "string"
+          },
+          "minItems": 1,
+          "type": "array",
+          "uniqueItems": true
+        },
         "timeout_ms": {
           "description": "Per-attempt timeout in milliseconds.",
           "oneOf": [
