@@ -251,7 +251,7 @@ func TestMetadataStrict(t *testing.T) {
 	res := config.LoadBytes("p.yaml", []byte(`
 apiVersion: eventboat/v1
 kind: Pipeline
-metadata: { name: meta, labels: { a: b } }
+metadata: { name: meta, annotations: { a: b } }
 sources:
   in: { file: { path: a.jsonl } }
 sinks:

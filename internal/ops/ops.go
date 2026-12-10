@@ -768,21 +768,22 @@ func (s *Service) Names() []string {
 // Status snapshots every deployed pipeline (rates are deltas over the last
 // snapshot window).
 type PipelineStatus struct {
-	Pipeline     string         `json:"pipeline"`
-	Mode         string         `json:"mode"`
-	Status       string         `json:"status"`
-	Error        string         `json:"error,omitempty"`
-	ConfigHash   string         `json:"config_hash"`
-	Generation   int64          `json:"generation"`
-	DeployedAt   time.Time      `json:"deployed_at"`
-	Nodes        []NodeStatus   `json:"nodes"`
-	InFlight     int            `json:"in_flight"`
-	Checkpoint   int64          `json:"checkpoint"`
-	MessagesIn   int64          `json:"messages_in"`
-	Committed    int64          `json:"committed"`
-	DeadLettered int64          `json:"dead_lettered"`
-	MsgPerSec    float64        `json:"messages_per_sec"`
-	RecentRuns   []store.JobRun `json:"recent_runs,omitempty"`
+	Pipeline     string            `json:"pipeline"`
+	Mode         string            `json:"mode"`
+	Status       string            `json:"status"`
+	Error        string            `json:"error,omitempty"`
+	ConfigHash   string            `json:"config_hash"`
+	Generation   int64             `json:"generation"`
+	DeployedAt   time.Time         `json:"deployed_at"`
+	Labels       map[string]string `json:"labels,omitempty"`
+	Nodes        []NodeStatus      `json:"nodes"`
+	InFlight     int               `json:"in_flight"`
+	Checkpoint   int64             `json:"checkpoint"`
+	MessagesIn   int64             `json:"messages_in"`
+	Committed    int64             `json:"committed"`
+	DeadLettered int64             `json:"dead_lettered"`
+	MsgPerSec    float64           `json:"messages_per_sec"`
+	RecentRuns   []store.JobRun    `json:"recent_runs,omitempty"`
 }
 
 type NodeStatus struct {
@@ -808,6 +809,7 @@ func (s *Service) Status() []PipelineStatus {
 		st := PipelineStatus{
 			Pipeline: m.name, Mode: m.kind, Status: m.status, Error: m.err,
 			ConfigHash: m.hash, Generation: m.generation, DeployedAt: m.deployedAt,
+			Labels: cloneLabels(m.cfg.Labels),
 		}
 		m.mu.Unlock()
 		for _, name := range m.cfg.Order {

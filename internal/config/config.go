@@ -80,6 +80,7 @@ type Pipeline struct {
 	// (grpc manifests) and the IR (wasm/codec paths) read.
 	BaseDir       string
 	Name          string
+	Labels        map[string]string // metadata.labels: operational identity, not part of the store key
 	Constants     map[string]any
 	ConstantsUsed map[string]bool // constants referenced via ${constants.x} (pre-substitution truth)
 	EdgeDefaults  EdgeAttrs

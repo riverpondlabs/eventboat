@@ -69,9 +69,15 @@ func NewServer(svc *ops.Service, name, version string) *mcp.Server {
 		})
 
 	mcp.AddTool(server, &mcp.Tool{Name: "status",
-		Description: "Snapshot of every deployed pipeline: nodes, in-flight, checkpoint, counters, message rate, recent job runs."},
-		func(ctx context.Context, req *mcp.CallToolRequest, _ struct{}) (*mcp.CallToolResult, any, error) {
-			return textResult(svc.Status()), any(nil), nil
+		Description: "Snapshot of deployed pipelines: nodes, labels, in-flight, checkpoint, counters, message rate, recent job runs. Optionally filter by metadata.labels."},
+		func(ctx context.Context, req *mcp.CallToolRequest, in struct {
+			LabelSelector string `json:"labelSelector,omitempty" jsonschema:"metadata.labels selector, e.g. env=prod or team,!debug"`
+		}) (*mcp.CallToolResult, any, error) {
+			out, err := svc.StatusMatching(in.LabelSelector)
+			if err != nil {
+				return nil, nil, err
+			}
+			return textResult(out), any(nil), nil
 		})
 
 	mcp.AddTool(server, &mcp.Tool{Name: "jobs",

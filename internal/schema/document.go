@@ -196,6 +196,12 @@ func metadataSchema() map[string]any {
 				"pattern":     "^[A-Za-z0-9][A-Za-z0-9._-]*$",
 				"description": "1-64 characters of [a-zA-Z0-9._-], starting with a letter or digit.",
 			},
+			"labels": map[string]any{
+				"type":                 "object",
+				"description":          "Operational identity for status selectors (e.g. labels: { env: prod, team: platform }). Labels never affect the store key.",
+				"additionalProperties": map[string]any{"type": "string", "maxLength": 63, "pattern": "^[A-Za-z0-9._-]*$"},
+				"propertyNames":        map[string]any{"minLength": 1, "maxLength": 63, "pattern": "^[A-Za-z0-9._/-]+$"},
+			},
 		},
 	}
 }

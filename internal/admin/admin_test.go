@@ -42,7 +42,7 @@ func newService(t *testing.T) *ops.Service {
 const tinyPipeline = `
 apiVersion: eventboat/v1
 kind: Pipeline
-metadata: { name: tiny }
+metadata: { name: tiny, labels: { env: test, team: platform } }
 sources:
   in:
     decoder: json
@@ -109,9 +109,16 @@ func TestAdminRESTSurface(t *testing.T) {
 	cfgJSON, _ := json.Marshal(map[string]string{"config": tinyPipeline})
 	post("/admin/deploy", string(cfgJSON), http.StatusOK)
 	status := get("/admin/status.json", 200)
-	if !strings.Contains(status, `"tiny"`) {
-		t.Fatalf("status missing deployed pipeline: %s", status)
+	if !strings.Contains(status, `"tiny"`) || !strings.Contains(status, `"env":"test"`) {
+		t.Fatalf("status missing deployed pipeline or labels: %s", status)
 	}
+	if status := get("/admin/status.json?labelSelector=team%3Dplatform", 200); !strings.Contains(status, `"tiny"`) {
+		t.Fatalf("label selector missed the pipeline: %s", status)
+	}
+	if status := get("/admin/status.json?labelSelector=team%3Dother", 200); strings.Contains(status, `"tiny"`) {
+		t.Fatalf("label selector returned a non-matching pipeline: %s", status)
+	}
+	get("/admin/status.json?labelSelector=bad%20key", http.StatusBadRequest)
 
 	// Catalog and the UI are served.
 	if cat := get("/admin/catalog.json", 200); !strings.Contains(cat, `"sources"`) {

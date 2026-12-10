@@ -12,6 +12,14 @@ hygiene findings.
 
 ### Added
 
+- **Pipeline labels and label-selected status**: `metadata.labels` is a flat
+  `string → string` map for operational identity (`env`, `team`,
+  `app.kubernetes.io/name`), validated as selector-safe at load time and
+  carried on every `PipelineStatus`. `GET /admin/status.json?labelSelector=`
+  and the MCP `status` tool filter by comma-separated `key=value`,
+  `key!=value`, `key` (exists) and `!key` (does not exist) terms; a malformed
+  selector is a 400/tool error rather than an empty result. Labels never
+  affect the deployed file name or store key.
 - **Deprecation and migration for cron timezones**: a `run.schedule` using
   the legacy `CRON_TZ=`/`TZ=` prefix still runs but now emits a
   `cfg_deprecated` warning pointing at `run.timezone`. `eventboat config

@@ -127,7 +127,7 @@ mandatory token. JSON request bodies are capped at 8 MiB
 
 | Method | Path | Purpose |
 |---|---|---|
-| GET | `/admin/status.json` | status snapshot of every deployed pipeline (mode, config hash/generation/deployed-at, per-node list, in-flight, checkpoint, counters, msg/s, recent runs) |
+| GET | `/admin/status.json?labelSelector=` | status snapshot of deployed pipelines (mode, labels, config hash/generation/deployed-at, per-node list, in-flight, checkpoint, counters, msg/s, recent runs); optional `metadata.labels` filter |
 | GET | `/admin/jobs/{pipeline}?limit=` | job run history |
 | GET | `/admin/tail/{node}?n=` | recent sampled deliveries for one node |
 | GET | `/admin/dlq/{pipeline}?since=&where=` | dead-letter query (`since` duration, `where` CEL predicate over `{payload, meta}` compiled with the pipeline's constants); response is **redacted** |
@@ -176,6 +176,13 @@ changed files; pruning is opt-in (`eventboat run --config-dir ... --prune`),
 and one unreadable or unnamed document suppresses it for that reload. Without
 it, removal is the explicit `remove` operation, which deletes the deployed
 and rollback copies while retaining the pipeline's store.
+
+`metadata.labels` ride the same status snapshot, and `status` accepts a label
+selector in both surfaces: `GET /admin/status.json?labelSelector=env%3Dprod`
+or the MCP `status` tool's `labelSelector`. Terms are comma-separated
+`key=value`, `key!=value`, `key` (exists) and `!key` (does not exist); an
+invalid term is a 400/tool error, never a silently empty result. The selector
+is presentation-only — it does not affect scheduling, stores or routing.
 
 ## Log tailing
 

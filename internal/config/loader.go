@@ -56,6 +56,48 @@ func validName(name string) bool {
 		namePattern.MatchString(name) && !fsname.WindowsReservedName(name)
 }
 
+const maxLabelLen = 63
+
+// validLabelKey keeps labels usable in the status selector without an escape
+// syntax: alphanumerics plus . _ - /, at most 63 bytes, non-empty. Values may
+// be empty (a common "key present, no payload" convention) and use the same
+// character class without "/".
+func validLabelKey(key string) bool {
+	if key == "" || len(key) > maxLabelLen {
+		return false
+	}
+	for i := 0; i < len(key); i++ {
+		c := key[i]
+		if (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') ||
+			c == '.' || c == '_' || c == '-' || c == '/' {
+			continue
+		}
+		return false
+	}
+	return true
+}
+
+func validLabelValue(value string) bool {
+	if len(value) > maxLabelLen {
+		return false
+	}
+	for i := 0; i < len(value); i++ {
+		c := value[i]
+		if (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') ||
+			c == '.' || c == '_' || c == '-' {
+			continue
+		}
+		return false
+	}
+	return true
+}
+
+// ValidLabelKey/ValidLabelValue expose the metadata.labels contract to the
+// status selector: one character class, no second parser with different
+// rules.
+func ValidLabelKey(key string) bool     { return validLabelKey(key) }
+func ValidLabelValue(value string) bool { return validLabelValue(value) }
+
 // LoadFile reads and parses a pipeline configuration file. Relative paths in
 // the config resolve against the file's directory.
 func LoadFile(path string) *Result {
@@ -254,6 +296,52 @@ func loadRoot(file, baseDir string, root *yaml.Node, origins map[*yaml.Node]over
 					Message: "metadata.name must be a non-empty string", Hint: "add metadata: { name: <pipeline-name> }",
 				})
 				nameReported = true
+			}
+			if labelsRaw, present := meta["labels"]; present {
+				labelLine := lines.line("metadata", "labels")
+				labels, ok := labelsRaw.(map[string]any)
+				if !ok {
+					res.Diagnostics = append(res.Diagnostics, Diagnostic{
+						Severity: "error", Code: "cfg_metadata_labels", File: lines.file("metadata", "labels"), Line: labelLine,
+						Message: "metadata.labels must be a mapping of string keys to string values",
+						Hint:    "metadata: { name: orders, labels: { env: prod, team: platform } }",
+					})
+				} else {
+					p.Labels = make(map[string]string, len(labels))
+					keys := make([]string, 0, len(labels))
+					for key := range labels {
+						keys = append(keys, key)
+					}
+					sort.Strings(keys)
+					for _, key := range keys {
+						text, ok := labels[key].(string)
+						switch {
+						case !ok:
+							res.Diagnostics = append(res.Diagnostics, Diagnostic{
+								Severity: "error", Code: "cfg_metadata_labels", File: lines.file("metadata", "labels"), Line: labelLine,
+								Message: fmt.Sprintf("metadata.labels[%q] must be a string, got %T", key, labels[key]),
+								Hint:    "labels are flat string pairs, e.g. { env: prod }",
+							})
+						case !validLabelKey(key):
+							res.Diagnostics = append(res.Diagnostics, Diagnostic{
+								Severity: "error", Code: "cfg_label_invalid", File: lines.file("metadata", "labels"), Line: labelLine,
+								Message: fmt.Sprintf("metadata.labels key %q must be 1-63 characters of [A-Za-z0-9._-/]", key),
+								Hint:    "labels are selectable identifiers: lowercase keys such as env, team or app.kubernetes.io/name",
+							})
+						case !validLabelValue(text):
+							res.Diagnostics = append(res.Diagnostics, Diagnostic{
+								Severity: "error", Code: "cfg_label_invalid", File: lines.file("metadata", "labels"), Line: labelLine,
+								Message: fmt.Sprintf("metadata.labels[%q] value must be at most 63 characters of [A-Za-z0-9._-]", key),
+								Hint:    "use a short stable value (empty is allowed)",
+							})
+						default:
+							p.Labels[key] = text
+						}
+					}
+					if len(p.Labels) == 0 {
+						p.Labels = nil
+					}
+				}
 			}
 		}
 	}

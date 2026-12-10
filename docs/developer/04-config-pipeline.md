@@ -54,6 +54,13 @@ characters of `[a-zA-Z0-9._-]`, starting alphanumeric, no `..` (path
 traversal), and no Windows reserved device name (CON, PRN, AUX, NUL,
 COM1-9, LPT1-9) — the name becomes the deployed file name and the store key.
 
+`metadata.labels` is a flat `string → string` map for operational identity
+(`env`, `team`, `app.kubernetes.io/name`). Keys are 1–63 characters of
+`[A-Za-z0-9._-/]`; values are at most 63 characters of `[A-Za-z0-9._-]` and
+may be empty. Labels are selectable in `status` (`env=prod`, `team`,
+`!debug`) and never affect the deployed file name or store key — namespace
+isolation is still a separate, future capability.
+
 `Pipeline.Order` is the YAML **document order** of node declarations
 (candidate 06), preserved from the node stream: jobs binds `cursor` to the
 first source in that order, explain picks its default entry node from it and
@@ -377,6 +384,8 @@ Every diagnostic code that exists in the code, by emitting layer. Severity
 | `cfg_kind` | error | `kind` is not `Pipeline` | `kind must be "Pipeline"` |
 | `cfg_metadata_name` | error | `metadata.name` missing/blank | `metadata.name is required` |
 | `cfg_metadata_type` | error | `metadata` is not a mapping | `metadata must be a mapping` |
+| `cfg_metadata_labels` | error | `metadata.labels` is not a mapping, or a value is not a string | `metadata.labels["env"] must be a string, got int` |
+| `cfg_label_invalid` | error | a label key/value violates the selector-safe charset or length | `metadata.labels key "has space" must be 1-63 characters...` |
 | `cfg_name_invalid` | error | name violates charset/`..`/reserved-name rules | `metadata.name "con" must be 1-64 characters of [a-zA-Z0-9._-]...` |
 | `cfg_env_unset` | error | `${VAR}` references an unset variable | `environment variable TOKEN is not set` |
 | `cfg_env_syntax` | error | `${?VAR:-default}` combines the optional marker with a default, or a default contains a nested `${...}` reference | `${?TOKEN:-x} combines the optional marker '?' with a default` |

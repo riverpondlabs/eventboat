@@ -1254,6 +1254,20 @@
       "additionalProperties": false,
       "description": "Pipeline identity: metadata.name becomes the deployed file name and store key.",
       "properties": {
+        "labels": {
+          "additionalProperties": {
+            "maxLength": 63,
+            "pattern": "^[A-Za-z0-9._-]*$",
+            "type": "string"
+          },
+          "description": "Operational identity for status selectors (e.g. labels: { env: prod, team: platform }). Labels never affect the store key.",
+          "propertyNames": {
+            "maxLength": 63,
+            "minLength": 1,
+            "pattern": "^[A-Za-z0-9._/-]+$"
+          },
+          "type": "object"
+        },
         "name": {
           "description": "1-64 characters of [a-zA-Z0-9._-], starting with a letter or digit.",
           "maxLength": 64,

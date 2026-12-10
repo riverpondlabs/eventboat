@@ -58,7 +58,12 @@ func Handler(svc *ops.Service, metricsHandler http.Handler, mcpHandler http.Hand
 
 	// --- read surface ---
 	mux.HandleFunc("GET /admin/status.json", func(w http.ResponseWriter, r *http.Request) {
-		writeJSON(w, http.StatusOK, svc.Status())
+		out, err := svc.StatusMatching(r.URL.Query().Get("labelSelector"))
+		if err != nil {
+			fail(w, http.StatusBadRequest, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, out)
 	})
 	mux.HandleFunc("GET /admin/jobs/{pipeline}", func(w http.ResponseWriter, r *http.Request) {
 		limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
