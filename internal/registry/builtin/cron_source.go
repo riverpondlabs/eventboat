@@ -22,7 +22,7 @@ func registerCronSource(reg *registry.Registry) error {
 			return nil, fmt.Errorf("cron source: invalid expression: %w", err)
 		}
 		return &cronSource{expr: c.Expression, payload: []byte(c.Payload)}, nil
-	})
+	}, registry.WithDescription("Emits a fixed payload on a cron schedule."))
 }
 
 // cronSource emits a fixed payload on a cron schedule. Ticks carry no offset

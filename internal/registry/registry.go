@@ -13,6 +13,7 @@ import (
 	"errors"
 	"fmt"
 	"sort"
+	"strings"
 	"sync"
 	"time"
 
@@ -222,12 +223,40 @@ type Codec interface {
 // never load, so the registry refuses it.
 func reserved(name string) bool { return schema.Reserved(name) }
 
+// Option attaches non-contract metadata (a human description today,
+// examples later) to a registration without widening every config struct.
+// Options are optional everywhere, so existing registrations keep compiling
+// unchanged; third-party plugins opt in through the public pkg/plugin
+// wrappers.
+type Option func(*descriptor)
+
+type descriptor struct{ description string }
+
+// WithDescription attaches a one-line summary of what the plugin does. It
+// rides the catalog, `eventboat plugin catalog`, the MCP/Admin catalog and
+// the generated plugin reference page. A description is documentation, not
+// validation: it never affects whether a config loads.
+func WithDescription(text string) Option {
+	return func(d *descriptor) { d.description = strings.TrimSpace(text) }
+}
+
+func describe(opts []Option) descriptor {
+	var d descriptor
+	for _, opt := range opts {
+		if opt != nil {
+			opt(&d)
+		}
+	}
+	return d
+}
+
 type sourceEntry struct {
 	name         string
 	version      int
 	schema       string
 	compiled     *jsonschema.Schema
 	capabilities []string
+	description  string
 	factory      func(cfg map[string]any) (Source, error)
 }
 
@@ -237,23 +266,26 @@ type transformEntry struct {
 	schema       string
 	compiled     *jsonschema.Schema
 	capabilities []string
+	description  string
 	factory      func(cfg any, dir string) (Transform, error)
 }
 
 type sinkEntry struct {
-	name     string
-	version  int
-	schema   string
-	compiled *jsonschema.Schema
-	factory  func(cfg map[string]any) (Sink, error)
+	name        string
+	version     int
+	schema      string
+	compiled    *jsonschema.Schema
+	description string
+	factory     func(cfg map[string]any) (Sink, error)
 }
 
 type codecEntry struct {
-	name     string
-	version  int
-	schema   string
-	compiled *jsonschema.Schema
-	factory  func(cfg map[string]any, dir string) (Codec, error)
+	name        string
+	version     int
+	schema      string
+	compiled    *jsonschema.Schema
+	description string
+	factory     func(cfg map[string]any, dir string) (Codec, error)
 }
 
 // Registry holds all registered plugins. Use Default() for the process-wide
@@ -301,7 +333,7 @@ func compileSchema(name, schema string) (*jsonschema.Schema, error) {
 // are version 1), its JSON Schema (draft 2020-12 recommended,
 // additionalProperties:false expected) and optional capabilities such as
 // "pull".
-func (r *Registry) RegisterSource(name string, version int, schema string, capabilities []string, factory func(cfg map[string]any) (Source, error)) error {
+func (r *Registry) RegisterSource(name string, version int, schema string, capabilities []string, factory func(cfg map[string]any) (Source, error), opts ...Option) error {
 	if reserved(name) {
 		return fmt.Errorf("plugin name %q is reserved by the framework field whitelist", name)
 	}
@@ -320,7 +352,8 @@ func (r *Registry) RegisterSource(name string, version int, schema string, capab
 	if _, dup := r.sources[name]; dup {
 		return fmt.Errorf("source plugin %q already registered", name)
 	}
-	r.sources[name] = &sourceEntry{name: name, version: version, schema: schema, compiled: compiled, capabilities: capabilities, factory: factory}
+	d := describe(opts)
+	r.sources[name] = &sourceEntry{name: name, version: version, schema: schema, compiled: compiled, capabilities: capabilities, description: d.description, factory: factory}
 	return nil
 }
 
@@ -336,7 +369,7 @@ type TransformFactory = func(cfg any, dir string) (Transform, error)
 // RegisterTransform registers a transform plugin with its ABI version, JSON
 // Schema and optional capabilities such as "explain-safe" (the transform may
 // be dry-run by `eventboat explain` without side effects).
-func (r *Registry) RegisterTransform(name string, version int, schema string, capabilities []string, factory TransformFactory) error {
+func (r *Registry) RegisterTransform(name string, version int, schema string, capabilities []string, factory TransformFactory, opts ...Option) error {
 	if reserved(name) {
 		return fmt.Errorf("plugin name %q is reserved by the framework field whitelist", name)
 	}
@@ -355,12 +388,13 @@ func (r *Registry) RegisterTransform(name string, version int, schema string, ca
 	if _, dup := r.transforms[name]; dup {
 		return fmt.Errorf("transform plugin %q already registered", name)
 	}
-	r.transforms[name] = &transformEntry{name: name, version: version, schema: schema, compiled: compiled, capabilities: capabilities, factory: factory}
+	d := describe(opts)
+	r.transforms[name] = &transformEntry{name: name, version: version, schema: schema, compiled: compiled, capabilities: capabilities, description: d.description, factory: factory}
 	return nil
 }
 
 // RegisterSink registers a sink plugin with its ABI version and JSON Schema.
-func (r *Registry) RegisterSink(name string, version int, schema string, factory func(cfg map[string]any) (Sink, error)) error {
+func (r *Registry) RegisterSink(name string, version int, schema string, factory func(cfg map[string]any) (Sink, error), opts ...Option) error {
 	if reserved(name) {
 		return fmt.Errorf("plugin name %q is reserved by the framework field whitelist", name)
 	}
@@ -379,7 +413,8 @@ func (r *Registry) RegisterSink(name string, version int, schema string, factory
 	if _, dup := r.sinks[name]; dup {
 		return fmt.Errorf("sink plugin %q already registered", name)
 	}
-	r.sinks[name] = &sinkEntry{name: name, version: version, schema: schema, compiled: compiled, factory: factory}
+	d := describe(opts)
+	r.sinks[name] = &sinkEntry{name: name, version: version, schema: schema, compiled: compiled, description: d.description, factory: factory}
 	return nil
 }
 
@@ -392,7 +427,7 @@ type CodecFactory = func(cfg map[string]any, dir string) (Codec, error)
 // RegisterCodec registers a codec plugin with its ABI version and JSON
 // Schema (M4: codecs join the schema-mandatory registration rule, §6.5 —
 // named `codecs:` declarations validate their config against this schema).
-func (r *Registry) RegisterCodec(name string, version int, schema string, factory CodecFactory) error {
+func (r *Registry) RegisterCodec(name string, version int, schema string, factory CodecFactory, opts ...Option) error {
 	if reserved(name) {
 		return fmt.Errorf("plugin name %q is reserved by the framework field whitelist", name)
 	}
@@ -411,7 +446,8 @@ func (r *Registry) RegisterCodec(name string, version int, schema string, factor
 	if _, dup := r.codecs[name]; dup {
 		return fmt.Errorf("codec %q already registered", name)
 	}
-	r.codecs[name] = &codecEntry{name: name, version: version, schema: schema, compiled: compiled, factory: factory}
+	d := describe(opts)
+	r.codecs[name] = &codecEntry{name: name, version: version, schema: schema, compiled: compiled, description: d.description, factory: factory}
 	return nil
 }
 
@@ -423,7 +459,7 @@ func (r *Registry) LookupSource(name string) (*SourceMeta, bool) {
 	if !ok {
 		return nil, false
 	}
-	return &SourceMeta{Name: e.name, Version: e.version, Schema: e.schema, Capabilities: e.capabilities}, true
+	return &SourceMeta{Name: e.name, Version: e.version, Schema: e.schema, Capabilities: e.capabilities, Description: e.description}, true
 }
 
 // NewSource instantiates a source plugin after validating cfg against its schema.
@@ -451,7 +487,7 @@ func (r *Registry) LookupTransform(name string) (*TransformMeta, bool) {
 	if !ok {
 		return nil, false
 	}
-	return &TransformMeta{Name: e.name, Version: e.version, Schema: e.schema, Capabilities: e.capabilities}, true
+	return &TransformMeta{Name: e.name, Version: e.version, Schema: e.schema, Capabilities: e.capabilities, Description: e.description}, true
 }
 
 // NewTransform instantiates a transform plugin after validating cfg against
@@ -479,7 +515,7 @@ func (r *Registry) LookupSink(name string) (*SinkMeta, bool) {
 	if !ok {
 		return nil, false
 	}
-	return &SinkMeta{Name: e.name, Version: e.version, Schema: e.schema}, true
+	return &SinkMeta{Name: e.name, Version: e.version, Schema: e.schema, Description: e.description}, true
 }
 
 // NewSink instantiates a sink plugin after validating cfg against its schema.
@@ -527,13 +563,14 @@ func (r *Registry) LookupCodec(name string) (*CodecMeta, bool) {
 	if !ok {
 		return nil, false
 	}
-	return &CodecMeta{Name: e.name, Version: e.version, Schema: e.schema}, true
+	return &CodecMeta{Name: e.name, Version: e.version, Schema: e.schema, Description: e.description}, true
 }
 
 // SourceMeta describes a registered source (for catalog output).
 type SourceMeta struct {
 	Name         string   `json:"name"`
 	Version      int      `json:"version"`
+	Description  string   `json:"description,omitempty"`
 	Schema       string   `json:"schema"`
 	Capabilities []string `json:"capabilities,omitempty"`
 }
@@ -542,23 +579,26 @@ type SourceMeta struct {
 type TransformMeta struct {
 	Name         string   `json:"name"`
 	Version      int      `json:"version"`
+	Description  string   `json:"description,omitempty"`
 	Schema       string   `json:"schema"`
 	Capabilities []string `json:"capabilities,omitempty"`
 }
 
 // SinkMeta describes a registered sink (for catalog output).
 type SinkMeta struct {
-	Name    string `json:"name"`
-	Version int    `json:"version"`
-	Schema  string `json:"schema"`
+	Name        string `json:"name"`
+	Version     int    `json:"version"`
+	Description string `json:"description,omitempty"`
+	Schema      string `json:"schema"`
 }
 
 // CodecMeta describes a registered codec (for catalog output and the
 // `codecs:` declaration validation).
 type CodecMeta struct {
-	Name    string `json:"name"`
-	Version int    `json:"version"`
-	Schema  string `json:"schema"`
+	Name        string `json:"name"`
+	Version     int    `json:"version"`
+	Description string `json:"description,omitempty"`
+	Schema      string `json:"schema"`
 }
 
 // Catalog lists registered plugins grouped by section, sorted by name.
@@ -574,16 +614,16 @@ func (r *Registry) Catalog() Catalog {
 	defer r.mu.RUnlock()
 	c := Catalog{}
 	for _, e := range r.sources {
-		c.Sources = append(c.Sources, SourceMeta{Name: e.name, Version: e.version, Schema: e.schema, Capabilities: e.capabilities})
+		c.Sources = append(c.Sources, SourceMeta{Name: e.name, Version: e.version, Description: e.description, Schema: e.schema, Capabilities: e.capabilities})
 	}
 	for _, e := range r.transforms {
-		c.Transforms = append(c.Transforms, TransformMeta{Name: e.name, Version: e.version, Schema: e.schema, Capabilities: e.capabilities})
+		c.Transforms = append(c.Transforms, TransformMeta{Name: e.name, Version: e.version, Description: e.description, Schema: e.schema, Capabilities: e.capabilities})
 	}
 	for _, e := range r.sinks {
-		c.Sinks = append(c.Sinks, SinkMeta{Name: e.name, Version: e.version, Schema: e.schema})
+		c.Sinks = append(c.Sinks, SinkMeta{Name: e.name, Version: e.version, Description: e.description, Schema: e.schema})
 	}
 	for _, e := range r.codecs {
-		c.Codecs = append(c.Codecs, CodecMeta{Name: e.name, Version: e.version, Schema: e.schema})
+		c.Codecs = append(c.Codecs, CodecMeta{Name: e.name, Version: e.version, Description: e.description, Schema: e.schema})
 	}
 	sort.Slice(c.Sources, func(i, j int) bool { return c.Sources[i].Name < c.Sources[j].Name })
 	sort.Slice(c.Transforms, func(i, j int) bool { return c.Transforms[i].Name < c.Transforms[j].Name })

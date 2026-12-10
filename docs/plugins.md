@@ -1,6 +1,9 @@
 # Writing Eventboat plugins (gRPC, any language)
 
-Eventboat has **two extension routes**; this document specifies the second.
+The built-in plugin names, config fields, defaults and capability flags are
+listed in the generated [plugin reference](plugin-reference.md) (rebuild it
+with `eventboat plugin docs --out docs/plugin-reference.md`). Eventboat has
+**two extension routes**; this document specifies the second.
 
 1. **Compiled-in (Go)** — your own `main` blank-imports plugin packages that
    register through [`pkg/plugin`](../pkg/plugin/plugin.go) and delegates to

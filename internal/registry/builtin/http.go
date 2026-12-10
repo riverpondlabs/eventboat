@@ -21,7 +21,7 @@ type httpServerSourceConfig struct {
 func registerHTTPServerSource(reg *registry.Registry) error {
 	return registry.RegisterSourceT(reg, "http_server", 1, nil, func(c httpServerSourceConfig) (registry.Source, error) {
 		return &httpServerSource{listen: c.Listen, path: c.Path, maxBody: c.MaxBodyByte}, nil
-	})
+	}, registry.WithDescription("Accepts events over HTTP POST and acknowledges acceptance for spooling."))
 }
 
 // httpServerSource receives events over HTTP POST. There is no offset to
@@ -114,7 +114,7 @@ func registerHTTPSink(reg *registry.Registry) error {
 			client:  &http.Client{Timeout: time.Duration(c.TimeoutMS) * time.Millisecond},
 			headers: headers,
 		}, nil
-	})
+	}, registry.WithDescription("POSTs engine-encoded messages to an HTTP endpoint with batching."))
 }
 
 // httpSink POSTs each message separately (per delivery policy retries are

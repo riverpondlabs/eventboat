@@ -37,7 +37,7 @@ func registerFieldsTransform(reg *registry.Registry) error {
 	return registry.RegisterTransformT[*fieldsTransform](reg, "fields", 1, []string{"explain-safe"},
 		func(c fieldsConfig, _ string) (*fieldsTransform, error) {
 			return &fieldsTransform{fields: c.Fields, fromMeta: c.FromMeta, wrapField: c.WrapField}, nil
-		})
+		}, registry.WithDescription("Projects, renames and wraps decoded payload or metadata fields."))
 }
 
 func (t *fieldsTransform) Init(*registry.TransformEnv) error { return nil }

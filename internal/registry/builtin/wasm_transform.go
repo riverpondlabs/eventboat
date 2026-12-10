@@ -46,7 +46,7 @@ func registerWasmTransform(reg *registry.Registry) error {
 					Hint: "the module must be a wasm32-wasip1 reactor exporting _initialize, eb_alloc and transform (docs/wasm.md)"}
 			}
 			return &wasmTransform{cfg: cfg, compiled: compiled, owner: true}, nil
-		})
+		}, registry.WithDescription("Runs a sandboxed WASM module over each decoded message."))
 }
 
 // wasmKind maps the wasm host's typed kind onto the registry failure kinds

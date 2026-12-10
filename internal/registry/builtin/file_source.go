@@ -76,7 +76,7 @@ func registerFileSource(reg *registry.Registry) error {
 			host:          host,
 			warnf:         log.Printf,
 		}, nil
-	})
+	}, registry.WithDescription("Tails files matching a glob, one message per line, with optional multiline aggregation."))
 }
 
 // buildMultiline compiles the multiline block at construction time: an

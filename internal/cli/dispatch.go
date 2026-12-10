@@ -403,10 +403,10 @@ type pluginVerb struct{ flaggy }
 
 func (v *pluginVerb) Name() string { return "plugin" }
 func (v *pluginVerb) Synopsis() string {
-	return "plugin ABI surface: catalog lists registered plugins; schema exports JSON Schemas (§6.5)"
+	return "plugin ABI surface: catalog lists registered plugins; schema exports JSON Schemas; docs renders the reference page (§6.5)"
 }
 func (v *pluginVerb) Usage() string {
-	return "eventboat [--json] plugin catalog | eventboat [--json] plugin schema <name> | eventboat plugin schema --all --dir schemas/"
+	return "eventboat [--json] plugin catalog | eventboat [--json] plugin schema <name> | eventboat plugin schema --all --dir schemas/ | eventboat plugin docs [--out FILE]"
 }
 
 func (v *pluginVerb) SetFlags(fs *flag.FlagSet) { v.setJSON(fs) }

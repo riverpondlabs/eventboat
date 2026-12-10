@@ -58,7 +58,7 @@ func registerSQLSource(reg *registry.Registry) error {
 			cursor: cursorCol, key: key, pageSize: c.Pagination.PageSize, emit: c.Emit,
 			pending: map[int64]pendingRow{},
 		}, nil
-	})
+	}, registry.WithDescription("Pulls rows from a SQL database with cursor or keyset pagination."))
 }
 
 type pendingRow struct {

@@ -76,7 +76,7 @@ func registerVictoriaLogsSink(reg *registry.Registry) error {
 			projectID:    c.ProjectID,
 			maxLineBytes: maxLineBytes,
 		}, nil
-	})
+	}, registry.WithDescription("Ships messages to VictoriaLogs through its JSON line ingestion API."))
 }
 
 // victorialogsSink ships one batch as one POST to VictoriaLogs' JSON-line

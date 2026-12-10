@@ -12,6 +12,14 @@ hygiene findings.
 
 ### Added
 
+- **Plugin summaries and a generated reference page**: registrations accept
+  optional `registry.WithDescription("...")` metadata (forwarded by the
+  public `plugin.Register*` wrappers); the builtins all carry one. The
+  summary rides `plugin catalog` (text and `--json`), the Admin/MCP catalog
+  and `eventboat plugin docs [--out FILE]`, which renders a Markdown
+  reference from the live catalog plus each plugin's JSON Schema (types,
+  required fields, defaults, descriptions). The committed
+  `docs/plugin-reference.md` is that output, pinned by a golden test.
 - **Pipeline labels and label-selected status**: `metadata.labels` is a flat
   `string → string` map for operational identity (`env`, `team`,
   `app.kubernetes.io/name`), validated as selector-safe at load time and

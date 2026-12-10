@@ -189,3 +189,40 @@ func TestLookupSourceCapabilities(t *testing.T) {
 		t.Error("unknown source found")
 	}
 }
+
+// TestDescriptionRidesCatalog pins registration metadata: a WithDescription
+// option reaches Lookup and Catalog (and therefore Admin/MCP/plugin docs)
+// without changing the config contract.
+func TestDescriptionRidesCatalog(t *testing.T) {
+	r := New()
+	noopSrc := func(map[string]any) (Source, error) { return nil, nil }
+	noopSnk := func(map[string]any) (Sink, error) { return nil, nil }
+	noopTrn := func(any, string) (Transform, error) { return nil, nil }
+	noopCdc := func(map[string]any, string) (Codec, error) { return nil, nil }
+	if err := r.RegisterSource("src", 1, okSchema, nil, noopSrc, WithDescription("  a source summary  ")); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.RegisterSink("snk", 1, okSchema, noopSnk, WithDescription("a sink summary")); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.RegisterTransform("trn", 1, okSchema, nil, noopTrn, WithDescription("a transform summary")); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.RegisterCodec("cdc", 1, okSchema, noopCdc, WithDescription("a codec summary")); err != nil {
+		t.Fatal(err)
+	}
+	// No option: the field stays empty and omits from JSON.
+	if err := r.RegisterSink("bare", 1, okSchema, noopSnk); err != nil {
+		t.Fatal(err)
+	}
+
+	if m, _ := r.LookupSource("src"); m.Description != "a source summary" {
+		t.Errorf("source description = %q", m.Description)
+	}
+	c := r.Catalog()
+	if c.Sources[0].Description != "a source summary" || c.Transforms[0].Description != "a transform summary" ||
+		c.Sinks[0].Name != "bare" || c.Sinks[0].Description != "" ||
+		c.Sinks[1].Description != "a sink summary" || c.Codecs[0].Description != "a codec summary" {
+		t.Errorf("catalog descriptions = %+v", c)
+	}
+}

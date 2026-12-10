@@ -26,6 +26,7 @@ the documentation site's guide section.
 Rendered as the site's reference section (except the internal naming
 checklist, which is repo-only).
 
+- [Plugin reference (generated)](plugin-reference.md)
 - [Plugins & the gRPC protocol](plugins.md)
 - [Codecs](codecs.md)
 - [WASM transforms](wasm.md)

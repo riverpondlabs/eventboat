@@ -44,7 +44,7 @@ import (
 // struct C. The JSON Schema is generated from C; the factory receives a
 // decoded, defaults-applied C instead of a raw map. Cross-field validation
 // that JSON Schema cannot express stays inside build.
-func RegisterSourceT[S Source, C any](r *Registry, name string, version int, capabilities []string, build func(C) (S, error)) error {
+func RegisterSourceT[S Source, C any](r *Registry, name string, version int, capabilities []string, build func(C) (S, error), opts ...Option) error {
 	if build == nil {
 		return fmt.Errorf("plugin %q: nil factory", name)
 	}
@@ -58,11 +58,11 @@ func RegisterSourceT[S Source, C any](r *Registry, name string, version int, cap
 			return nil, err
 		}
 		return build(c)
-	})
+	}, opts...)
 }
 
 // RegisterSinkT registers a sink plugin whose config contract is the struct C.
-func RegisterSinkT[S Sink, C any](r *Registry, name string, version int, build func(C) (S, error)) error {
+func RegisterSinkT[S Sink, C any](r *Registry, name string, version int, build func(C) (S, error), opts ...Option) error {
 	if build == nil {
 		return fmt.Errorf("plugin %q: nil factory", name)
 	}
@@ -76,13 +76,13 @@ func RegisterSinkT[S Sink, C any](r *Registry, name string, version int, build f
 			return nil, err
 		}
 		return build(c)
-	})
+	}, opts...)
 }
 
 // RegisterCodecT registers a codec plugin whose config contract is the
 // struct C. dir (the pipeline file's directory) reaches build unchanged for
 // relative path resolution.
-func RegisterCodecT[C any](r *Registry, name string, version int, build func(cfg C, dir string) (Codec, error)) error {
+func RegisterCodecT[C any](r *Registry, name string, version int, build func(cfg C, dir string) (Codec, error), opts ...Option) error {
 	if build == nil {
 		return fmt.Errorf("codec %q: nil factory", name)
 	}
@@ -96,7 +96,7 @@ func RegisterCodecT[C any](r *Registry, name string, version int, build func(cfg
 			return nil, err
 		}
 		return build(c, dir)
-	})
+	}, opts...)
 }
 
 // RegisterTransformT registers a transform plugin whose config contract is
@@ -105,7 +105,7 @@ func RegisterCodecT[C any](r *Registry, name string, version int, build func(cfg
 // built-in script plugin's config is the Starlark source text itself
 // (C = string). dir (the pipeline file's directory) reaches build unchanged
 // for relative path resolution.
-func RegisterTransformT[T Transform, C any](r *Registry, name string, version int, capabilities []string, build func(cfg C, dir string) (T, error)) error {
+func RegisterTransformT[T Transform, C any](r *Registry, name string, version int, capabilities []string, build func(cfg C, dir string) (T, error), opts ...Option) error {
 	if build == nil {
 		return fmt.Errorf("transform %q: nil factory", name)
 	}
@@ -119,7 +119,7 @@ func RegisterTransformT[T Transform, C any](r *Registry, name string, version in
 			return nil, err
 		}
 		return build(c, dir)
-	})
+	}, opts...)
 }
 
 // --- schema generation ---

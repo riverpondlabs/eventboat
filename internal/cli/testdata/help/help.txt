@@ -7,7 +7,7 @@ commands:
   jobs       job run history: list or show (counts, parameters, dead letters)
   lsp        language server over stdio: verify diagnostics, completion and hover for pipeline YAML
   mcp        the agent operations surface: MCP tools over stdio (agent hosts) or HTTP (with Admin REST + SSE + UI)
-  plugin     plugin ABI surface: catalog lists registered plugins; schema exports JSON Schemas (§6.5)
+  plugin     plugin ABI surface: catalog lists registered plugins; schema exports JSON Schemas; docs renders the reference page (§6.5)
   repl       evaluate CEL predicates and Starlark scripts against one sample message (§3.6/§4.4)
   replay     re-inject dead letters (--dlq), a spool window (--spool) or one job run (--job) into a live pipeline
   run        execute a pipeline (spool+commit+checkpoint, SQLite store); --config-dir runs every pipeline in a directory; run.mode: batch exits when every source is exhausted and all work is committed
