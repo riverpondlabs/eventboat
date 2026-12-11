@@ -335,7 +335,7 @@ docker run --rm -v "$PWD/examples/linear:/work" -w /work eventboat:dev \
   run --config /work/pipeline.yaml
 ```
 
-CI publishes `ghcr.io/eventboat/eventboat` (`:main`, `:sha-<short>`, version
+CI publishes `ghcr.io/riverpondlabs/eventboat` (`:main`, `:sha-<short>`, version
 tags; linux/amd64 + arm64). `/pipelines` and `/data` are the conventional
 mount points; a ready Deployment manifest is in
 [examples/k8s/deployment.yaml](examples/k8s/deployment.yaml) with notes in

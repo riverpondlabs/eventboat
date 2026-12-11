@@ -306,7 +306,7 @@ docker run --rm -v "$PWD/examples/linear:/work" -w /work eventboat:dev \
   run --config /work/pipeline.yaml
 ```
 
-CI 持续发布 `ghcr.io/eventboat/eventboat`（`:main`、`:sha-<short>`、
+CI 持续发布 `ghcr.io/riverpondlabs/eventboat`（`:main`、`:sha-<short>`、
 版本标签；linux/amd64 + arm64）。约定挂载点为 `/pipelines` 与 `/data`；
 现成的 Deployment 清单见
 [examples/k8s/deployment.yaml](examples/k8s/deployment.yaml)，说明见

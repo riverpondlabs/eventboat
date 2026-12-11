@@ -1,5 +1,5 @@
 # Docker image: build and publish to GitHub Container Registry as
-# ghcr.io/eventboat/eventboat. Runs on every push to main (moving `main`
+# ghcr.io/riverpondlabs/eventboat. Runs on every push to main (moving `main`
 # and `sha-<short>` tags), on version tags (`v1.2.3` → `1.2.3`) and on PRs
 # (build validation only — nothing is pushed). amd64 + arm64; CGO is off,
 # so the cross-builds are plain Go cross-compilation under QEMU-emulated
@@ -39,7 +39,7 @@ jobs:
         id: meta
         uses: docker/metadata-action@v5
         with:
-          images: ghcr.io/eventboat/eventboat
+          images: ghcr.io/riverpondlabs/eventboat
           # No {{major}}.{{minor}} tag while pre-1.0: a moving "0.x" must
           # not point at an rc of a later patch line.
           tags: |

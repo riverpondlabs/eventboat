@@ -26,7 +26,7 @@ spec:
     spec:
       containers:
         - name: eventboat
-          image: ghcr.io/eventboat/eventboat:main   # published from this repo (.github/workflows/docker.yml); pin a semver tag in production
+          image: ghcr.io/riverpondlabs/eventboat:main   # published from this repo (.github/workflows/docker.yml); pin a semver tag in production
           args: ["run", "--config-dir", "/pipelines", "--runtime", "/runtime/eventboat.yaml"]
           securityContext:
             runAsNonRoot: true   # image USER is distroless nonroot (65532)

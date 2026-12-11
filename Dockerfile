@@ -23,6 +23,6 @@ COPY --from=build --chown=65532:65532 /out/data /data
 COPY --from=build --chown=65532:65532 /out/pipelines /pipelines
 USER nonroot
 ENTRYPOINT ["/usr/local/bin/eventboat"]
-# No CMD: a bare `docker run ghcr.io/eventboat/eventboat` prints the help
+# No CMD: a bare `docker run ghcr.io/riverpondlabs/eventboat` prints the help
 # screen and exits 0 (the CLI's bare-invocation behavior); pass verbs
 # explicitly, e.g.  run --config-dir /pipelines

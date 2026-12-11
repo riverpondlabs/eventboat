@@ -284,11 +284,19 @@ func checkRows(t *testing.T, rows []map[string]any, probe string, wants []want) 
 func TestVictoriaLogsCollectorIngestsAndQueriesBack(t *testing.T) {
 	base := requireVL(t)
 	probe := uniqueProbe()
+	// Timestamps must sit inside VictoriaLogs' retention window (the CI
+	// container runs with the default 7 days): a fixture pinned to the day the
+	// design was written is silently dropped as too old, and the rows never
+	// exist to query back.
+	now := time.Now().UTC().Truncate(time.Second)
+	ts1 := now.Add(-3 * time.Minute).Format(time.RFC3339)
+	ts2 := now.Add(-2 * time.Minute).Format(time.RFC3339)
+	ts3 := now.Add(-1 * time.Minute).Format(time.RFC3339)
 	path := writeLines(t,
-		`{"ts":"2026-09-24T10:00:01Z","level":"info","msg":"first good line","line":1}`,
-		`{"ts":"2026-09-24T10:00:02Z","level":"warn","msg":"second good line","line":2}`,
+		fmt.Sprintf(`{"ts":%q,"level":"info","msg":"first good line","line":1}`, ts1),
+		fmt.Sprintf(`{"ts":%q,"level":"warn","msg":"second good line","line":2}`, ts2),
 		`{not json`,
-		`{"ts":"2026-09-24T10:00:03Z","level":"error","msg":"third good line","line":3}`,
+		fmt.Sprintf(`{"ts":%q,"level":"error","msg":"third good line","line":3}`, ts3),
 	)
 
 	outcome, st, pipeline := runBatch(t, collectorYAML(base, path, probe, false))
@@ -314,9 +322,9 @@ func TestVictoriaLogsCollectorIngestsAndQueriesBack(t *testing.T) {
 		t.Fatalf("VL holds %d rows for the probe, want exactly 3 (the malformed line must not ship)", len(rows))
 	}
 	checkRows(t, rows, probe, []want{
-		{line: 1, ts: "2026-09-24T10:00:01Z", level: "info", msg: "first good line"},
-		{line: 2, ts: "2026-09-24T10:00:02Z", level: "warn", msg: "second good line"},
-		{line: 3, ts: "2026-09-24T10:00:03Z", level: "error", msg: "third good line"},
+		{line: 1, ts: ts1, level: "info", msg: "first good line"},
+		{line: 2, ts: ts2, level: "warn", msg: "second good line"},
+		{line: 3, ts: ts3, level: "error", msg: "third good line"},
 	})
 }
 
@@ -326,8 +334,9 @@ func TestVictoriaLogsCollectorIngestsAndQueriesBack(t *testing.T) {
 func TestVictoriaLogsCollectorGzip(t *testing.T) {
 	base := requireVL(t)
 	probe := uniqueProbe()
+	ts := time.Now().UTC().Add(-time.Minute).Truncate(time.Second).Format(time.RFC3339)
 	path := writeLines(t,
-		`{"ts":"2026-09-24T10:00:04Z","level":"info","msg":"gzipped batch","line":1}`,
+		fmt.Sprintf(`{"ts":%q,"level":"info","msg":"gzipped batch","line":1}`, ts),
 	)
 
 	outcome, _, _ := runBatch(t, collectorYAML(base, path, probe, true))
@@ -339,6 +348,6 @@ func TestVictoriaLogsCollectorGzip(t *testing.T) {
 		t.Fatalf("VL holds %d rows for the probe, want exactly 1", len(rows))
 	}
 	checkRows(t, rows, probe, []want{
-		{line: 1, ts: "2026-09-24T10:00:04Z", level: "info", msg: "gzipped batch"},
+		{line: 1, ts: ts, level: "info", msg: "gzipped batch"},
 	})
 }

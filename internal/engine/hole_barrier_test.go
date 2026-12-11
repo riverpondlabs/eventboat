@@ -162,14 +162,15 @@ func TestHoleBarrierCheckpointAndReplay(t *testing.T) {
 	_, stop2 := runEngine(t, pip, st2, h.reg, opts2)
 	defer stop2()
 
+	// Both rows replay from the pre-hole checkpoint: A because the checkpoint
+	// never crossed it, B as an allowed duplicate. Wait for both rather than
+	// asserting a count after A alone: under -race (and on slow CI runners)
+	// the replay dispatches A and B as separate writes.
 	waitFor(t, func() bool {
 		delivered, _, _ := recovered.snapshot()
-		return hasBody(delivered, "A")
+		return hasBody(delivered, "A") && hasBody(delivered, "B")
 	})
 	replayed, _, _ := recovered.snapshot()
-	if len(replayed) < 2 {
-		t.Fatalf("RESTART: replay delivered %d rows, want row A plus the uncommitted B", len(replayed))
-	}
 	if !hasBody(replayed, "A") {
 		t.Fatalf("RESTART LOSS: replay delivered %d rows without row A", len(replayed))
 	}

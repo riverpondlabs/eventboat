@@ -93,7 +93,7 @@ must be rebuilt — record that in the CHANGELOG entry.
 
 `.github/workflows/docker.yml` builds linux/amd64 + linux/arm64 (QEMU +
 buildx; CGO off makes cross-builds plain Go cross-compilation) and pushes
-`ghcr.io/eventboat/eventboat`:
+`ghcr.io/riverpondlabs/eventboat`:
 
 | Trigger | Tags |
 |---|---|

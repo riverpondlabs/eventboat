@@ -4,6 +4,25 @@ All notable changes to Eventboat. The format follows
 [Keep a Changelog](https://keepachangelog.com/); versions follow semver
 (pre-1.0: the API surface may still shift between minor versions).
 
+## Unreleased
+
+### Fixed
+
+- **The Docker workflow publishes from the moved repository**: images now go
+  to `ghcr.io/riverpondlabs/eventboat` (the old `ghcr.io/eventboat/...`
+  installation ceased to exist with the module-path move, so every `main`
+  and tag publish failed with `permission_denied`). The k8s examples, the
+  Dockerfile comment and the build guide point at the new path.
+- **The VictoriaLogs integration fixtures use retention-relative
+  timestamps**: the server (7-day default retention) silently drops entries
+  stamped with a fixed date from the design's writing, so the collector tests
+  queried back zero rows long after that date. Fixtures now stamp
+  `now - a few minutes`.
+- **The hole-barrier engine test waits for both replayed rows**: under
+  `-race` the restart replay dispatches the two rows as separate writes, and
+  asserting a count after row A alone failed on repeated runs in one
+  process — the shape of CI's `go test -race ./...`.
+
 ## v0.4.0 (2026-12-11)
 
 Four work streams since v0.3.0: the review-2026-09 correctness pass and its
