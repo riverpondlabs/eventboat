@@ -1,10 +1,16 @@
 {
+  "examples": [
+    {
+      "url": "http://localhost:9428/insert/jsonline"
+    }
+  ],
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "type": "object",
   "required": ["url"],
   "properties": {
     "url": {
       "type": "string",
+      "examples": ["http://localhost:9428/insert/jsonline"],
       "minLength": 1,
       "description": "VictoriaLogs base URL; the sink POSTs to <url>/insert/jsonline"
     },

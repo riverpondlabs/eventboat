@@ -1,0 +1,1956 @@
+{
+  "$defs": {
+    "batch": {
+      "additionalProperties": false,
+      "description": "Engine-owned sink batching.",
+      "properties": {
+        "size": {
+          "description": "Maximum messages per write.",
+          "oneOf": [
+            {
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "minLength": 1,
+              "type": "string"
+            }
+          ]
+        },
+        "timeout_ms": {
+          "description": "Flush interval in milliseconds when the batch is not full.",
+          "oneOf": [
+            {
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "minLength": 1,
+              "type": "string"
+            }
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "buffer": {
+      "additionalProperties": false,
+      "description": "In-memory per-edge surge buffer.",
+      "properties": {
+        "max_events": {
+          "description": "Maximum buffered events.",
+          "oneOf": [
+            {
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "minLength": 1,
+              "type": "string"
+            }
+          ]
+        },
+        "type": {
+          "description": "buffer type One of: memory.",
+          "oneOf": [
+            {
+              "enum": [
+                "memory"
+              ],
+              "type": "string"
+            },
+            {
+              "pattern": "^\\$\\{[^}]+\\}$",
+              "type": "string"
+            }
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "codec_decl": {
+      "description": "A named codec declaration: type selects the codec, the remaining fields are its configuration.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "avro plugin (ABI v1)",
+          "examples": [
+            {
+              "schema": "\"string\""
+            }
+          ],
+          "properties": {
+            "schema": {
+              "description": "inline Avro schema (JSON), e.g. a record definition",
+              "minLength": 1,
+              "type": "string"
+            },
+            "type": {
+              "const": "avro",
+              "description": "Codec type."
+            }
+          },
+          "required": [
+            "schema",
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "csv plugin (ABI v1)",
+          "examples": [
+            {
+              "header": true
+            }
+          ],
+          "properties": {
+            "columns": {
+              "items": {
+                "additionalProperties": false,
+                "properties": {
+                  "name": {
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "type": {
+                    "default": "string",
+                    "enum": [
+                      "string",
+                      "int",
+                      "float",
+                      "bool"
+                    ],
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "name"
+                ],
+                "type": "object"
+              },
+              "minItems": 1,
+              "type": "array"
+            },
+            "header": {
+              "default": false,
+              "description": "the first record this instance decodes defines the column names (all string typed)",
+              "type": "boolean"
+            },
+            "type": {
+              "const": "csv",
+              "description": "Codec type."
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "json plugin (ABI v1)",
+          "examples": [
+            {
+              "pretty": true
+            }
+          ],
+          "properties": {
+            "pretty": {
+              "description": "encode with indentation (sink side)",
+              "type": "boolean"
+            },
+            "type": {
+              "const": "json",
+              "description": "Codec type."
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "protobuf plugin (ABI v1)",
+          "examples": [
+            {
+              "descriptor_set": "metrics.descr",
+              "message": "eventboat.example.Metric"
+            }
+          ],
+          "properties": {
+            "descriptor_set": {
+              "description": "path to a compiled FileDescriptorSet (.pb), relative to the pipeline file",
+              "minLength": 1,
+              "type": "string"
+            },
+            "message": {
+              "description": "fully-qualified message name, e.g. com.example.Order",
+              "minLength": 1,
+              "type": "string"
+            },
+            "type": {
+              "const": "protobuf",
+              "description": "Codec type."
+            }
+          },
+          "required": [
+            "descriptor_set",
+            "message",
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "raw plugin (ABI v1)",
+          "examples": [
+            {}
+          ],
+          "properties": {
+            "type": {
+              "const": "raw",
+              "description": "Codec type."
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "delivery": {
+      "additionalProperties": false,
+      "description": "Per-edge retry policy.",
+      "properties": {
+        "backoff": {
+          "description": "retry backoff One of: exponential, constant.",
+          "oneOf": [
+            {
+              "enum": [
+                "exponential",
+                "constant"
+              ],
+              "type": "string"
+            },
+            {
+              "pattern": "^\\$\\{[^}]+\\}$",
+              "type": "string"
+            }
+          ]
+        },
+        "jitter": {
+          "description": "retry jitter One of: none, full.",
+          "oneOf": [
+            {
+              "enum": [
+                "none",
+                "full"
+              ],
+              "type": "string"
+            },
+            {
+              "pattern": "^\\$\\{[^}]+\\}$",
+              "type": "string"
+            }
+          ]
+        },
+        "max_interval_ms": {
+          "description": "Cap on the computed backoff delay in milliseconds; 0 = the engine's 30s cap.",
+          "oneOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "minLength": 1,
+              "type": "string"
+            }
+          ]
+        },
+        "retries": {
+          "description": "Retry attempts beyond the first try.",
+          "oneOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "minLength": 1,
+              "type": "string"
+            }
+          ]
+        },
+        "retry_on": {
+          "description": "Sink failure classes allowed to retry. Omit to retry every class (the historical rule); unclassified plugin failures are \"other\".",
+          "items": {
+            "enum": [
+              "timeout",
+              "connection",
+              "rate_limited",
+              "unavailable",
+              "rejected",
+              "other"
+            ],
+            "type": "string"
+          },
+          "minItems": 1,
+          "type": "array",
+          "uniqueItems": true
+        },
+        "timeout_ms": {
+          "description": "Per-attempt timeout in milliseconds.",
+          "oneOf": [
+            {
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "minLength": 1,
+              "type": "string"
+            }
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "depends_on": {
+      "description": "Upstreams: a name, a list, or a mapping of upstream name to edge attributes.",
+      "oneOf": [
+        {
+          "minLength": 1,
+          "type": "string"
+        },
+        {
+          "items": {
+            "oneOf": [
+              {
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "additionalProperties": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/$defs/edge_attrs"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "description": "One upstream with optional attributes (null or {} means no attributes).",
+                "maxProperties": 1,
+                "minProperties": 1,
+                "type": "object"
+              }
+            ]
+          },
+          "minItems": 1,
+          "type": "array"
+        },
+        {
+          "additionalProperties": {
+            "oneOf": [
+              {
+                "$ref": "#/$defs/edge_attrs"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "description": "Upstream name to attributes; several upstreams may share one mapping.",
+          "minProperties": 1,
+          "type": "object"
+        }
+      ]
+    },
+    "edge_attrs": {
+      "additionalProperties": false,
+      "properties": {
+        "buffer": {
+          "$ref": "#/$defs/buffer"
+        },
+        "delivery": {
+          "$ref": "#/$defs/delivery"
+        },
+        "required": {
+          "description": "Required edge (default true); false drops failures instead of dead-lettering. A ${...} reference is resolved before parsing.",
+          "oneOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "minLength": 1,
+              "type": "string"
+            }
+          ]
+        },
+        "route": {
+          "description": "Named route sugar: compiles to meta.route == \"\u003cname\u003e\".",
+          "minLength": 1,
+          "type": "string"
+        },
+        "when": {
+          "$ref": "#/$defs/when"
+        }
+      },
+      "type": "object"
+    },
+    "grpc": {
+      "additionalProperties": false,
+      "description": "External gRPC plugin launcher; the plugin name is still the node's plugin key.",
+      "properties": {
+        "command": {
+          "description": "Plugin argv; command[0] is the binary.",
+          "items": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "minItems": 1,
+          "type": "array"
+        },
+        "env": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "description": "Extra process environment.",
+          "type": "object"
+        },
+        "restart": {
+          "description": "crash policy One of: fast-fail, restart.",
+          "oneOf": [
+            {
+              "enum": [
+                "fast-fail",
+                "restart"
+              ],
+              "type": "string"
+            },
+            {
+              "pattern": "^\\$\\{[^}]+\\}$",
+              "type": "string"
+            }
+          ]
+        },
+        "schema": {
+          "description": "Plugin manifest path, relative to the pipeline file.",
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "command",
+        "schema"
+      ],
+      "type": "object"
+    },
+    "hook": {
+      "additionalProperties": false,
+      "description": "Exactly one inline sink: the plugin name is the key.",
+      "maxProperties": 1,
+      "minProperties": 1,
+      "properties": {
+        "debug": {
+          "$ref": "#/$defs/plugin_sinks_debug"
+        },
+        "drop": {
+          "$ref": "#/$defs/plugin_sinks_drop"
+        },
+        "file": {
+          "$ref": "#/$defs/plugin_sinks_file"
+        },
+        "http": {
+          "$ref": "#/$defs/plugin_sinks_http"
+        },
+        "kafka": {
+          "$ref": "#/$defs/plugin_sinks_kafka"
+        },
+        "victorialogs": {
+          "$ref": "#/$defs/plugin_sinks_victorialogs"
+        }
+      },
+      "type": "object"
+    },
+    "parameter": {
+      "additionalProperties": false,
+      "properties": {
+        "default": {},
+        "enum": {
+          "type": "array"
+        },
+        "max": {
+          "type": "number"
+        },
+        "min": {
+          "type": "number"
+        },
+        "pattern": {
+          "type": "string"
+        },
+        "required": {
+          "description": "Parameter must be supplied at trigger time. A ${...} reference is resolved before parsing.",
+          "oneOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "minLength": 1,
+              "type": "string"
+            }
+          ]
+        },
+        "type": {
+          "description": "parameter type One of: string, integer, number, boolean.",
+          "oneOf": [
+            {
+              "enum": [
+                "string",
+                "integer",
+                "number",
+                "boolean"
+              ],
+              "type": "string"
+            },
+            {
+              "pattern": "^\\$\\{[^}]+\\}$",
+              "type": "string"
+            }
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "plugin_codecs_avro": {
+      "additionalProperties": false,
+      "description": "avro plugin (ABI v1)",
+      "examples": [
+        {
+          "schema": "\"string\""
+        }
+      ],
+      "properties": {
+        "schema": {
+          "description": "inline Avro schema (JSON), e.g. a record definition",
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "schema"
+      ],
+      "type": "object"
+    },
+    "plugin_codecs_csv": {
+      "additionalProperties": false,
+      "description": "csv plugin (ABI v1)",
+      "examples": [
+        {
+          "header": true
+        }
+      ],
+      "properties": {
+        "columns": {
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "name": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "type": {
+                "default": "string",
+                "enum": [
+                  "string",
+                  "int",
+                  "float",
+                  "bool"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "name"
+            ],
+            "type": "object"
+          },
+          "minItems": 1,
+          "type": "array"
+        },
+        "header": {
+          "default": false,
+          "description": "the first record this instance decodes defines the column names (all string typed)",
+          "type": "boolean"
+        }
+      },
+      "type": "object"
+    },
+    "plugin_codecs_json": {
+      "additionalProperties": false,
+      "description": "json plugin (ABI v1)",
+      "examples": [
+        {
+          "pretty": true
+        }
+      ],
+      "properties": {
+        "pretty": {
+          "description": "encode with indentation (sink side)",
+          "type": "boolean"
+        }
+      },
+      "type": "object"
+    },
+    "plugin_codecs_protobuf": {
+      "additionalProperties": false,
+      "description": "protobuf plugin (ABI v1)",
+      "examples": [
+        {
+          "descriptor_set": "metrics.descr",
+          "message": "eventboat.example.Metric"
+        }
+      ],
+      "properties": {
+        "descriptor_set": {
+          "description": "path to a compiled FileDescriptorSet (.pb), relative to the pipeline file",
+          "minLength": 1,
+          "type": "string"
+        },
+        "message": {
+          "description": "fully-qualified message name, e.g. com.example.Order",
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "descriptor_set",
+        "message"
+      ],
+      "type": "object"
+    },
+    "plugin_codecs_raw": {
+      "additionalProperties": false,
+      "description": "raw plugin (ABI v1)",
+      "examples": [
+        {}
+      ],
+      "type": "object"
+    },
+    "plugin_sinks_debug": {
+      "additionalProperties": false,
+      "description": "debug plugin (ABI v1)",
+      "examples": [
+        {
+          "prefix": "orders"
+        }
+      ],
+      "properties": {
+        "prefix": {
+          "description": "label printed before each line (tells fan-out branches apart)",
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "plugin_sinks_drop": {
+      "additionalProperties": false,
+      "description": "drop plugin (ABI v1)",
+      "examples": [
+        {}
+      ],
+      "type": "object"
+    },
+    "plugin_sinks_file": {
+      "additionalProperties": false,
+      "description": "file plugin (ABI v1)",
+      "examples": [
+        {
+          "path": "out.jsonl"
+        }
+      ],
+      "properties": {
+        "path": {
+          "description": "output file (JSON lines)",
+          "type": "string"
+        }
+      },
+      "required": [
+        "path"
+      ],
+      "type": "object"
+    },
+    "plugin_sinks_http": {
+      "additionalProperties": false,
+      "description": "http plugin (ABI v1)",
+      "examples": [
+        {
+          "url": "https://example.com/ingest"
+        }
+      ],
+      "properties": {
+        "headers": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "type": "object"
+        },
+        "timeout_ms": {
+          "default": 10000,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "url": {
+          "description": "target URL; must be absolute",
+          "examples": [
+            "https://example.com/ingest"
+          ],
+          "type": "string"
+        }
+      },
+      "required": [
+        "url"
+      ],
+      "type": "object"
+    },
+    "plugin_sinks_kafka": {
+      "additionalProperties": false,
+      "description": "kafka plugin (ABI v1)",
+      "examples": [
+        {
+          "brokers": [
+            "localhost:9092"
+          ],
+          "topic": "events"
+        }
+      ],
+      "properties": {
+        "brokers": {
+          "description": "Kafka broker addresses",
+          "items": {
+            "type": "string"
+          },
+          "minItems": 1,
+          "type": "array"
+        },
+        "topic": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "brokers",
+        "topic"
+      ],
+      "type": "object"
+    },
+    "plugin_sinks_victorialogs": {
+      "additionalProperties": false,
+      "description": "victorialogs plugin (ABI v1)",
+      "examples": [
+        {
+          "url": "http://localhost:9428/insert/jsonline"
+        }
+      ],
+      "properties": {
+        "account_id": {
+          "default": 0,
+          "description": "VictoriaLogs tenant account id; 0 omits the AccountID header",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "extra_fields": {
+          "description": "_extra_fields query parameter: comma-separated fields stored as extra fields",
+          "type": "string"
+        },
+        "gzip": {
+          "default": false,
+          "description": "true gzips the request body (Content-Encoding: gzip)",
+          "type": "boolean"
+        },
+        "max_idle_conns": {
+          "default": 2,
+          "description": "HTTP transport MaxIdleConnsPerHost (connection reuse; one sink goroutine by design)",
+          "minimum": 1,
+          "type": "integer"
+        },
+        "max_line_bytes": {
+          "default": 262144,
+          "description": "encoded single-line byte bound; align with VictoriaLogs' -insert.maxLineSizeBytes; 0 disables",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "msg_field": {
+          "description": "_msg_field query parameter: the JSON field carrying the log message",
+          "type": "string"
+        },
+        "project_id": {
+          "default": 0,
+          "description": "VictoriaLogs tenant project id; 0 omits the ProjectID header",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "stream_fields": {
+          "description": "_stream_fields query parameter (e.g. host,app): the fields that identify the log stream",
+          "type": "string"
+        },
+        "time_field": {
+          "description": "_time_field query parameter: the JSON field carrying the event timestamp",
+          "type": "string"
+        },
+        "timeout_ms": {
+          "default": 10000,
+          "description": "request timeout in milliseconds",
+          "minimum": 1,
+          "type": "integer"
+        },
+        "url": {
+          "description": "VictoriaLogs base URL; the sink POSTs to \u003curl\u003e/insert/jsonline",
+          "examples": [
+            "http://localhost:9428/insert/jsonline"
+          ],
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "url"
+      ],
+      "type": "object"
+    },
+    "plugin_sources_cron": {
+      "additionalProperties": false,
+      "description": "cron plugin (ABI v1)",
+      "examples": [
+        {
+          "expression": "*/5 * * * *",
+          "payload": "{}"
+        }
+      ],
+      "properties": {
+        "expression": {
+          "description": "cron expression (5-field, standard)",
+          "examples": [
+            "*/5 * * * *"
+          ],
+          "type": "string"
+        },
+        "payload": {
+          "default": "{}",
+          "description": "raw payload emitted at each tick",
+          "type": "string"
+        }
+      },
+      "required": [
+        "expression"
+      ],
+      "type": "object"
+    },
+    "plugin_sources_file": {
+      "additionalProperties": false,
+      "description": "file plugin (ABI v1); capabilities: pull, finite",
+      "examples": [
+        {
+          "path": "logs/*.log"
+        }
+      ],
+      "properties": {
+        "clean_removed": {
+          "default": true,
+          "description": "drop the state of files that no longer match the glob once they are drained and closed",
+          "type": "boolean"
+        },
+        "close_inactive_ms": {
+          "default": 300000,
+          "description": "close a file's descriptor after this much idle time (0 = never); it reopens when the file changes",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "host": {
+          "description": "value for meta.host; defaults to os.Hostname()",
+          "type": "string"
+        },
+        "ignore_older_ms": {
+          "default": 0,
+          "description": "skip files whose mtime is older than this when first discovered (0 = off)",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "max_line_bytes": {
+          "default": 262144,
+          "description": "maximum line length in bytes (aligned with VictoriaLogs' default)",
+          "minimum": 1,
+          "type": "integer"
+        },
+        "multiline": {
+          "additionalProperties": false,
+          "description": "aggregate multi-line records (e.g. stack traces) into one message",
+          "properties": {
+            "match": {
+              "default": "after",
+              "description": "after: a hit is a continuation line; before: a hit starts a new group",
+              "enum": [
+                "after",
+                "before"
+              ],
+              "type": "string"
+            },
+            "max_bytes": {
+              "default": 1048576,
+              "description": "flush an open group at this many bytes",
+              "minimum": 1,
+              "type": "integer"
+            },
+            "max_lines": {
+              "default": 500,
+              "description": "flush an open group at this many lines",
+              "minimum": 1,
+              "type": "integer"
+            },
+            "negate": {
+              "default": false,
+              "description": "invert the pattern result before match is applied",
+              "type": "boolean"
+            },
+            "pattern": {
+              "description": "Go regexp classifying lines (see match/negate)",
+              "minLength": 1,
+              "type": "string"
+            },
+            "timeout_ms": {
+              "default": 2000,
+              "description": "flush an open group this long after its last line (0 = no timeout)",
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "pattern"
+          ],
+          "type": "object"
+        },
+        "on_eof": {
+          "default": "tail",
+          "description": "tail keeps polling for appended lines; stop finishes the source once every tracked file is read to its end (complete batch files)",
+          "enum": [
+            "tail",
+            "stop"
+          ],
+          "type": "string"
+        },
+        "oversize": {
+          "default": "truncate",
+          "description": "truncate emits the first max_line_bytes of an oversized line; skip drops it and counts",
+          "enum": [
+            "truncate",
+            "skip"
+          ],
+          "type": "string"
+        },
+        "path": {
+          "description": "glob (*, ?, [...]) of files to tail; one message per line",
+          "examples": [
+            "logs/*.log"
+          ],
+          "minLength": 1,
+          "type": "string"
+        },
+        "poll_every_ms": {
+          "default": 250,
+          "description": "scan interval: glob rescan plus per-file poll",
+          "minimum": 10,
+          "type": "integer"
+        },
+        "start_at": {
+          "default": "beginning",
+          "description": "where a newly discovered file starts",
+          "enum": [
+            "beginning",
+            "end"
+          ],
+          "type": "string"
+        }
+      },
+      "required": [
+        "path"
+      ],
+      "type": "object"
+    },
+    "plugin_sources_http_server": {
+      "additionalProperties": false,
+      "description": "http_server plugin (ABI v1)",
+      "examples": [
+        {
+          "listen": "127.0.0.1:8080"
+        }
+      ],
+      "properties": {
+        "listen": {
+          "description": "host:port to listen on",
+          "type": "string"
+        },
+        "max_body_bytes": {
+          "default": 1048576,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "path": {
+          "default": "/",
+          "type": "string"
+        }
+      },
+      "required": [
+        "listen"
+      ],
+      "type": "object"
+    },
+    "plugin_sources_kafka": {
+      "additionalProperties": false,
+      "description": "kafka plugin (ABI v1)",
+      "examples": [
+        {
+          "brokers": [
+            "localhost:9092"
+          ],
+          "topics": [
+            "events"
+          ]
+        }
+      ],
+      "properties": {
+        "brokers": {
+          "description": "Kafka broker addresses",
+          "items": {
+            "type": "string"
+          },
+          "minItems": 1,
+          "type": "array"
+        },
+        "group_id": {
+          "default": "eventboat",
+          "description": "Consumer group id",
+          "type": "string"
+        },
+        "topics": {
+          "items": {
+            "type": "string"
+          },
+          "minItems": 1,
+          "type": "array"
+        }
+      },
+      "required": [
+        "brokers",
+        "topics"
+      ],
+      "type": "object"
+    },
+    "plugin_sources_sql": {
+      "additionalProperties": false,
+      "description": "sql plugin (ABI v1); capabilities: pull",
+      "examples": [
+        {
+          "driver": "postgres",
+          "dsn": "postgres://user:pass@localhost:5432/app",
+          "query": "SELECT id FROM events"
+        }
+      ],
+      "properties": {
+        "args": {
+          "description": "named argument bindings; values may reference ${parameters.x}",
+          "type": "object"
+        },
+        "cursor": {
+          "additionalProperties": false,
+          "description": "watermark column for from: cursor resume",
+          "properties": {
+            "column": {
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          "type": "object"
+        },
+        "driver": {
+          "description": "database driver (all pure Go)",
+          "enum": [
+            "mysql",
+            "postgres",
+            "sqlite"
+          ],
+          "type": "string"
+        },
+        "dsn": {
+          "description": "data source name",
+          "minLength": 1,
+          "type": "string"
+        },
+        "emit": {
+          "default": "row",
+          "description": "one message per row, or one per page (array payload for transform.split)",
+          "enum": [
+            "row",
+            "page"
+          ],
+          "type": "string"
+        },
+        "pagination": {
+          "additionalProperties": false,
+          "description": "keyset pagination key columns and page size",
+          "properties": {
+            "key": {
+              "items": {
+                "type": "string"
+              },
+              "minItems": 1,
+              "type": "array"
+            },
+            "page_size": {
+              "default": 1000,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          "type": "object"
+        },
+        "query": {
+          "description": "base query; :name placeholders bind args; key columns must be selected",
+          "examples": [
+            "SELECT id FROM events"
+          ],
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "driver",
+        "dsn",
+        "query"
+      ],
+      "type": "object"
+    },
+    "plugin_transforms_fields": {
+      "additionalProperties": false,
+      "description": "fields plugin (ABI v1); capabilities: explain-safe",
+      "examples": [
+        {
+          "from_meta": [
+            "host"
+          ]
+        }
+      ],
+      "properties": {
+        "fields": {
+          "description": "static fields written into the payload (${VAR}/${constants.x} substituted at load)",
+          "type": "object"
+        },
+        "from_meta": {
+          "description": "meta keys copied into the payload under the same name; missing keys are skipped",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "wrap_field": {
+          "description": "when the payload is NOT an object, wrap it as {wrap_field: payload} before applying from_meta/fields (e.g. msg for raw text and stack traces); no effect on object payloads",
+          "examples": [
+            "msg"
+          ],
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "plugin_transforms_script": {
+      "description": "script plugin (ABI v1); capabilities: explain-safe",
+      "examples": [
+        "payload.total = payload.price * payload.qty"
+      ],
+      "type": "string"
+    },
+    "plugin_transforms_split": {
+      "additionalProperties": false,
+      "description": "split plugin (ABI v1); capabilities: explain-safe",
+      "examples": [
+        {}
+      ],
+      "type": "object"
+    },
+    "plugin_transforms_wasm": {
+      "additionalProperties": false,
+      "description": "wasm plugin (ABI v1)",
+      "examples": [
+        {
+          "module": "transform.wasm"
+        }
+      ],
+      "properties": {
+        "allow": {
+          "description": "capability allowlist; known: log",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "entrypoint": {
+          "default": "transform",
+          "description": "exported transform function name",
+          "type": "string"
+        },
+        "max_memory_pages": {
+          "default": 512,
+          "description": "wazero memory pages cap",
+          "maximum": 65536,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "module": {
+          "description": "guest module path, relative to the pipeline file",
+          "minLength": 1,
+          "type": "string"
+        },
+        "timeout_ms": {
+          "description": "per-invoke wall-clock budget in ms; 0 = fast mode without a kill switch",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "module"
+      ],
+      "type": "object"
+    },
+    "retention": {
+      "additionalProperties": false,
+      "properties": {
+        "history": {
+          "description": "Run-history retention (e.g. 90d). Go duration with an optional d (day) unit.",
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "run": {
+      "additionalProperties": false,
+      "description": "Job/batch run policy; continuous is the default.",
+      "properties": {
+        "catchup_window": {
+          "description": "Missed-tick compensation window (e.g. 2h). Go duration with an optional d (day) unit.",
+          "minLength": 1,
+          "type": "string"
+        },
+        "mode": {
+          "description": "run mode One of: continuous, job, batch.",
+          "oneOf": [
+            {
+              "enum": [
+                "continuous",
+                "job",
+                "batch"
+              ],
+              "type": "string"
+            },
+            {
+              "pattern": "^\\$\\{[^}]+\\}$",
+              "type": "string"
+            }
+          ]
+        },
+        "overlap": {
+          "description": "job overlap policy One of: skip, all, latest.",
+          "oneOf": [
+            {
+              "enum": [
+                "skip",
+                "all",
+                "latest"
+              ],
+              "type": "string"
+            },
+            {
+              "pattern": "^\\$\\{[^}]+\\}$",
+              "type": "string"
+            }
+          ]
+        },
+        "retention": {
+          "$ref": "#/$defs/retention"
+        },
+        "schedule": {
+          "description": "5-field cron expression; requires run.mode: job.",
+          "minLength": 1,
+          "type": "string"
+        },
+        "skip_if_successful": {
+          "description": "Skip a scheduled run when the previous run succeeded. A ${...} reference is resolved before parsing.",
+          "oneOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "minLength": 1,
+              "type": "string"
+            }
+          ]
+        },
+        "timezone": {
+          "description": "IANA timezone for schedule (e.g. Europe/Berlin); unset keeps local/CRON_TZ behavior.",
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "when": {
+      "description": "Edge predicate: a CEL string, or {lang, expr} for an explicit dialect.",
+      "oneOf": [
+        {
+          "minLength": 1,
+          "type": "string"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "expr": {
+              "description": "Predicate expression.",
+              "minLength": 1,
+              "type": "string"
+            },
+            "lang": {
+              "description": "predicate language One of: cel, cesql.",
+              "oneOf": [
+                {
+                  "enum": [
+                    "cel",
+                    "cesql"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "pattern": "^\\$\\{[^}]+\\}$",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "required": [
+            "expr"
+          ],
+          "type": "object"
+        }
+      ]
+    }
+  },
+  "$id": "https://raw.githubusercontent.com/riverpondlabs/eventboat/main/schemas/pipeline.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "An Eventboat pipeline document (apiVersion: eventboat/v1, kind: Pipeline). Use --with-plugins for plugin-field validation.",
+  "properties": {
+    "apiVersion": {
+      "const": "eventboat/v1",
+      "description": "Pipeline API version.",
+      "type": "string"
+    },
+    "codecs": {
+      "additionalProperties": {
+        "$ref": "#/$defs/codec_decl"
+      },
+      "description": "Named codec declarations; decoder/encoder reference the name.",
+      "type": "object"
+    },
+    "constants": {
+      "additionalProperties": true,
+      "description": "Reusable values substituted into the document as ${constants.name}.",
+      "type": "object"
+    },
+    "dlq": {
+      "additionalProperties": false,
+      "description": "Dead-letter retention policy; unset keeps dead letters forever.",
+      "properties": {
+        "retention": {
+          "description": "Prune dead letters older than this (e.g. 30d). Go duration with an optional d (day) unit.",
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "edge_defaults": {
+      "additionalProperties": false,
+      "description": "Pipeline-level defaults for depends_on edges. when/route are rejected here.",
+      "properties": {
+        "buffer": {
+          "$ref": "#/$defs/buffer"
+        },
+        "delivery": {
+          "$ref": "#/$defs/delivery"
+        },
+        "required": {
+          "description": "Required edge by default (true). A ${...} reference is resolved before parsing.",
+          "oneOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "minLength": 1,
+              "type": "string"
+            }
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "hooks": {
+      "additionalProperties": false,
+      "description": "Lifecycle hooks, each an inline sink (one sink plugin key).",
+      "properties": {
+        "failure": {
+          "$ref": "#/$defs/hook"
+        },
+        "success": {
+          "$ref": "#/$defs/hook"
+        }
+      },
+      "type": "object"
+    },
+    "kind": {
+      "const": "Pipeline",
+      "description": "Document kind.",
+      "type": "string"
+    },
+    "limits": {
+      "additionalProperties": false,
+      "description": "Per-pipeline resource limits.",
+      "properties": {
+        "drain_timeout": {
+          "description": "Graceful drain bound on shutdown (e.g. 10s). Go duration with an optional d (day) unit.",
+          "minLength": 1,
+          "type": "string"
+        },
+        "max_in_flight": {
+          "description": "Engine spool admission high watermark.",
+          "oneOf": [
+            {
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "minLength": 1,
+              "type": "string"
+            }
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "metadata": {
+      "additionalProperties": false,
+      "description": "Pipeline identity: metadata.name becomes the deployed file name and store key; metadata.namespace qualifies both (namespace/name).",
+      "properties": {
+        "labels": {
+          "additionalProperties": {
+            "maxLength": 63,
+            "pattern": "^[A-Za-z0-9._-]*$",
+            "type": "string"
+          },
+          "description": "Operational identity for status selectors (e.g. labels: { env: prod, team: platform }). Labels never affect the store key.",
+          "propertyNames": {
+            "maxLength": 63,
+            "minLength": 1,
+            "pattern": "^[A-Za-z0-9._/-]+$"
+          },
+          "type": "object"
+        },
+        "name": {
+          "description": "1-64 characters of [a-zA-Z0-9._-], starting with a letter or digit.",
+          "maxLength": 64,
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*$",
+          "type": "string"
+        },
+        "namespace": {
+          "description": "Optional deployment scope with the same character rules as name. Two documents may share a name in different namespaces; the qualified identity (namespace/name) keys the deployed file, store and admin/MCP handle.",
+          "maxLength": 64,
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "type": "object"
+    },
+    "parameters": {
+      "additionalProperties": {
+        "$ref": "#/$defs/parameter"
+      },
+      "description": "Typed job parameters, resolved at trigger time.",
+      "type": "object"
+    },
+    "run": {
+      "$ref": "#/$defs/run"
+    },
+    "sinks": {
+      "additionalProperties": {
+        "allOf": [
+          {
+            "else": {
+              "additionalProperties": false,
+              "oneOf": [
+                {
+                  "required": [
+                    "debug"
+                  ]
+                },
+                {
+                  "required": [
+                    "drop"
+                  ]
+                },
+                {
+                  "required": [
+                    "file"
+                  ]
+                },
+                {
+                  "required": [
+                    "http"
+                  ]
+                },
+                {
+                  "required": [
+                    "kafka"
+                  ]
+                },
+                {
+                  "required": [
+                    "victorialogs"
+                  ]
+                }
+              ],
+              "properties": {
+                "batch": {
+                  "$ref": "#/$defs/batch"
+                },
+                "debug": {
+                  "$ref": "#/$defs/plugin_sinks_debug"
+                },
+                "depends_on": {
+                  "$ref": "#/$defs/depends_on"
+                },
+                "drop": {
+                  "$ref": "#/$defs/plugin_sinks_drop"
+                },
+                "encoder": {
+                  "default": "json",
+                  "description": "Codec applied to the payload (default json).",
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "file": {
+                  "$ref": "#/$defs/plugin_sinks_file"
+                },
+                "grpc": {
+                  "$ref": "#/$defs/grpc"
+                },
+                "http": {
+                  "$ref": "#/$defs/plugin_sinks_http"
+                },
+                "kafka": {
+                  "$ref": "#/$defs/plugin_sinks_kafka"
+                },
+                "order_key": {
+                  "description": "CEL expression evaluated into the message key (e.g. Kafka partition key).",
+                  "type": "string"
+                },
+                "version": {
+                  "description": "Plugin ABI version to pin; a mismatch is a verify error.",
+                  "oneOf": [
+                    {
+                      "minimum": 1,
+                      "type": "integer"
+                    },
+                    {
+                      "minLength": 1,
+                      "type": "string"
+                    }
+                  ]
+                },
+                "victorialogs": {
+                  "$ref": "#/$defs/plugin_sinks_victorialogs"
+                }
+              }
+            },
+            "if": {
+              "required": [
+                "grpc"
+              ]
+            },
+            "then": {}
+          }
+        ],
+        "description": "One sink node: framework fields plus exactly one sink plugin key.",
+        "properties": {
+          "batch": {
+            "$ref": "#/$defs/batch"
+          },
+          "debug": {
+            "$ref": "#/$defs/plugin_sinks_debug"
+          },
+          "depends_on": {
+            "$ref": "#/$defs/depends_on"
+          },
+          "drop": {
+            "$ref": "#/$defs/plugin_sinks_drop"
+          },
+          "encoder": {
+            "default": "json",
+            "description": "Codec applied to the payload (default json).",
+            "minLength": 1,
+            "type": "string"
+          },
+          "file": {
+            "$ref": "#/$defs/plugin_sinks_file"
+          },
+          "grpc": {
+            "$ref": "#/$defs/grpc"
+          },
+          "http": {
+            "$ref": "#/$defs/plugin_sinks_http"
+          },
+          "kafka": {
+            "$ref": "#/$defs/plugin_sinks_kafka"
+          },
+          "order_key": {
+            "description": "CEL expression evaluated into the message key (e.g. Kafka partition key).",
+            "type": "string"
+          },
+          "version": {
+            "description": "Plugin ABI version to pin; a mismatch is a verify error.",
+            "oneOf": [
+              {
+                "minimum": 1,
+                "type": "integer"
+              },
+              {
+                "minLength": 1,
+                "type": "string"
+              }
+            ]
+          },
+          "victorialogs": {
+            "$ref": "#/$defs/plugin_sinks_victorialogs"
+          }
+        },
+        "required": [
+          "depends_on"
+        ],
+        "type": "object"
+      },
+      "description": "Nodes keyed by name, in declaration order.",
+      "minProperties": 1,
+      "type": "object"
+    },
+    "sources": {
+      "additionalProperties": {
+        "allOf": [
+          {
+            "else": {
+              "additionalProperties": false,
+              "oneOf": [
+                {
+                  "required": [
+                    "cron"
+                  ]
+                },
+                {
+                  "required": [
+                    "file"
+                  ]
+                },
+                {
+                  "required": [
+                    "http_server"
+                  ]
+                },
+                {
+                  "required": [
+                    "kafka"
+                  ]
+                },
+                {
+                  "required": [
+                    "sql"
+                  ]
+                }
+              ],
+              "properties": {
+                "cron": {
+                  "$ref": "#/$defs/plugin_sources_cron"
+                },
+                "decoder": {
+                  "default": "json",
+                  "description": "Codec applied to inbound bytes (default json).",
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "file": {
+                  "$ref": "#/$defs/plugin_sources_file"
+                },
+                "grpc": {
+                  "$ref": "#/$defs/grpc"
+                },
+                "http_server": {
+                  "$ref": "#/$defs/plugin_sources_http_server"
+                },
+                "kafka": {
+                  "$ref": "#/$defs/plugin_sources_kafka"
+                },
+                "sql": {
+                  "$ref": "#/$defs/plugin_sources_sql"
+                },
+                "version": {
+                  "description": "Plugin ABI version to pin; a mismatch is a verify error.",
+                  "oneOf": [
+                    {
+                      "minimum": 1,
+                      "type": "integer"
+                    },
+                    {
+                      "minLength": 1,
+                      "type": "string"
+                    }
+                  ]
+                }
+              }
+            },
+            "if": {
+              "required": [
+                "grpc"
+              ]
+            },
+            "then": {}
+          }
+        ],
+        "description": "One source node: framework fields plus exactly one source plugin key.",
+        "properties": {
+          "cron": {
+            "$ref": "#/$defs/plugin_sources_cron"
+          },
+          "decoder": {
+            "default": "json",
+            "description": "Codec applied to inbound bytes (default json).",
+            "minLength": 1,
+            "type": "string"
+          },
+          "file": {
+            "$ref": "#/$defs/plugin_sources_file"
+          },
+          "grpc": {
+            "$ref": "#/$defs/grpc"
+          },
+          "http_server": {
+            "$ref": "#/$defs/plugin_sources_http_server"
+          },
+          "kafka": {
+            "$ref": "#/$defs/plugin_sources_kafka"
+          },
+          "sql": {
+            "$ref": "#/$defs/plugin_sources_sql"
+          },
+          "version": {
+            "description": "Plugin ABI version to pin; a mismatch is a verify error.",
+            "oneOf": [
+              {
+                "minimum": 1,
+                "type": "integer"
+              },
+              {
+                "minLength": 1,
+                "type": "string"
+              }
+            ]
+          }
+        },
+        "type": "object"
+      },
+      "description": "Nodes keyed by name, in declaration order.",
+      "minProperties": 1,
+      "type": "object"
+    },
+    "telemetry": {
+      "additionalProperties": false,
+      "description": "Per-pipeline telemetry customization (redaction and span sampling).",
+      "properties": {
+        "redact": {
+          "description": "Dot-separated glob field paths masked in tail entries.",
+          "items": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "span_sample_rate": {
+          "description": "Per-message span sampling rate in [0, 1]; 0 disables spans.",
+          "oneOf": [
+            {
+              "maximum": 1,
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "minLength": 1,
+              "type": "string"
+            }
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "transforms": {
+      "additionalProperties": {
+        "allOf": [
+          {
+            "else": {
+              "additionalProperties": false,
+              "oneOf": [
+                {
+                  "required": [
+                    "fields"
+                  ]
+                },
+                {
+                  "required": [
+                    "script"
+                  ]
+                },
+                {
+                  "required": [
+                    "split"
+                  ]
+                },
+                {
+                  "required": [
+                    "wasm"
+                  ]
+                }
+              ],
+              "properties": {
+                "depends_on": {
+                  "$ref": "#/$defs/depends_on"
+                },
+                "fields": {
+                  "$ref": "#/$defs/plugin_transforms_fields"
+                },
+                "script": {
+                  "$ref": "#/$defs/plugin_transforms_script"
+                },
+                "split": {
+                  "$ref": "#/$defs/plugin_transforms_split"
+                },
+                "version": {
+                  "description": "Plugin ABI version to pin; a mismatch is a verify error.",
+                  "oneOf": [
+                    {
+                      "minimum": 1,
+                      "type": "integer"
+                    },
+                    {
+                      "minLength": 1,
+                      "type": "string"
+                    }
+                  ]
+                },
+                "wasm": {
+                  "$ref": "#/$defs/plugin_transforms_wasm"
+                },
+                "workers": {
+                  "description": "Per-node transform concurrency (default 1).",
+                  "oneOf": [
+                    {
+                      "minimum": 1,
+                      "type": "integer"
+                    },
+                    {
+                      "minLength": 1,
+                      "type": "string"
+                    }
+                  ]
+                }
+              }
+            },
+            "if": {
+              "required": [
+                "grpc"
+              ]
+            },
+            "then": {}
+          }
+        ],
+        "description": "One transform node: framework fields plus exactly one transform plugin key.",
+        "properties": {
+          "depends_on": {
+            "$ref": "#/$defs/depends_on"
+          },
+          "fields": {
+            "$ref": "#/$defs/plugin_transforms_fields"
+          },
+          "script": {
+            "$ref": "#/$defs/plugin_transforms_script"
+          },
+          "split": {
+            "$ref": "#/$defs/plugin_transforms_split"
+          },
+          "version": {
+            "description": "Plugin ABI version to pin; a mismatch is a verify error.",
+            "oneOf": [
+              {
+                "minimum": 1,
+                "type": "integer"
+              },
+              {
+                "minLength": 1,
+                "type": "string"
+              }
+            ]
+          },
+          "wasm": {
+            "$ref": "#/$defs/plugin_transforms_wasm"
+          },
+          "workers": {
+            "description": "Per-node transform concurrency (default 1).",
+            "oneOf": [
+              {
+                "minimum": 1,
+                "type": "integer"
+              },
+              {
+                "minLength": 1,
+                "type": "string"
+              }
+            ]
+          }
+        },
+        "required": [
+          "depends_on"
+        ],
+        "type": "object"
+      },
+      "description": "Nodes keyed by name, in declaration order.",
+      "minProperties": 1,
+      "type": "object"
+    }
+  },
+  "required": [
+    "apiVersion",
+    "kind",
+    "metadata",
+    "sources",
+    "sinks"
+  ],
+  "title": "Eventboat pipeline",
+  "type": "object"
+}

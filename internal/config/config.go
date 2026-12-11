@@ -29,6 +29,7 @@ type Diagnostic struct {
 	Code     string `json:"code"`
 	File     string `json:"file"`
 	Line     int    `json:"line"`
+	Path     string `json:"path,omitempty"` // JSON Pointer to the offending key, when known
 	Message  string `json:"message"`
 	Hint     string `json:"hint"`
 }
@@ -61,14 +62,30 @@ func itoa(n int) string {
 
 // Pipeline is the typed form of a pipeline configuration file.
 type Pipeline struct {
+	// raw is the post-substitution document the loader decoded, kept for
+	// Document/EffectiveDocument. It is unexported because every accessor
+	// clones; structural parsing only reads it.
+	raw     map[string]any
+	secrets []string
+	// pathAt maps a source position (file, line) to a JSON Pointer, filled by
+	// the loader from the YAML key index. It lets verify annotate its
+	// diagnostics without every constructor carrying a path.
+	pathAt map[string]string
+
 	File string
 	// BaseDir is the directory relative paths resolve against: the pipeline
 	// file's directory for path-based loads, an explicit baseDir for
 	// content-based entries ("" = the process CWD — the documented rule for
 	// pure-text MCP/Admin submissions). It is the one authority the loader
 	// (grpc manifests) and the IR (wasm/codec paths) read.
-	BaseDir       string
-	Name          string
+	BaseDir string
+	Name    string
+	// Namespace is the optional metadata.namespace deployment scope. It is
+	// not part of the display name but is part of the pipeline's identity:
+	// two documents may declare the same name in different namespaces, and
+	// each gets its own deployed file, store and lease (see Key).
+	Namespace     string
+	Labels        map[string]string // metadata.labels: operational identity, not part of the store key
 	Constants     map[string]any
 	ConstantsUsed map[string]bool // constants referenced via ${constants.x} (pre-substitution truth)
 	EdgeDefaults  EdgeAttrs
@@ -120,6 +137,7 @@ type Limits struct {
 type RunSpec struct {
 	Mode             string        // "continuous" (default) | "job" | "batch"
 	Schedule         string        // 5-field cron; empty = manual/trigger only
+	Timezone         string        // IANA timezone for Schedule; "" = existing local/CRON_TZ behavior
 	Overlap          string        // skip (default) | all | latest
 	CatchupWindow    time.Duration // missed-tick compensation window; 0 = no catchup
 	SkipIfSuccessful bool
@@ -132,6 +150,20 @@ type RunSpec struct {
 // explicitly configured.
 type DLQSpec struct {
 	Retention time.Duration // prune dead letters older than this; 0 (unset) = keep forever
+}
+
+// Key is the pipeline's deployment identity: "namespace/name" when
+// metadata.namespace is set, otherwise the bare name. The bare-name form is
+// the historical key, so pipelines that do not opt into a namespace keep
+// their deployed file, store database and API handle unchanged — adopting a
+// namespace starts a new identity (new store), which is why it is opt-in.
+// Names cannot contain "/" (the loader's name contract), so the qualified
+// form has exactly one separator and is unambiguous.
+func (p *Pipeline) Key() string {
+	if p.Namespace == "" {
+		return p.Name
+	}
+	return p.Namespace + "/" + p.Name
 }
 
 // IsJob reports whether the pipeline runs in job mode.
@@ -176,7 +208,8 @@ type HookSink struct {
 type Node struct {
 	Name    string
 	Section Section
-	Line    int // line of the node's key
+	File    string // source file of the node's key (base or overlay)
+	Line    int    // line of the node's key
 
 	DependsOn []Edge // incoming edges (empty for sources)
 	Decoder   string // sources; "" means json
@@ -192,6 +225,7 @@ type Node struct {
 	// script plugin's config is the Starlark source text).
 	Plugin       string
 	PluginConfig any
+	PluginFile   string // source file of the plugin block key
 	PluginLine   int
 
 	// Grpc marks the node as an out-of-process plugin (redesign-v3.md §6.5,
@@ -273,6 +307,15 @@ type Delivery struct {
 	Retries   int    // attempt count beyond the first try
 	Backoff   string // "exponential" (default) | "constant"
 	TimeoutMs int    // per-attempt timeout; 0 = engine default
+	// MaxIntervalMs caps the computed backoff delay; 0 = the engine's 30s cap.
+	MaxIntervalMs int
+	// Jitter is "none" (default) or "full": full picks a uniform delay in
+	// [0, computed], so retrying clients do not synchronize.
+	Jitter string
+	// RetryOn restricts which sink failure classes are retried (delivery.Kind
+	// values). Empty means every class is retried — the historical rule.
+	// Unclassified plugin failures are "other"; list it to keep retrying them.
+	RetryOn []string
 }
 
 // Batch configures the engine-owned sink batcher.

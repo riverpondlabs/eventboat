@@ -114,7 +114,11 @@ func IsSuite(path string) (isSuite bool, parseErr error) {
 // spelling C:\x) counts as inside.
 func resolveUnder(baseDir, rel string) (string, error) {
 	root := filepath.Dir(baseDir)
-	resolved := filepath.Clean(filepath.Join(baseDir, rel))
+	// Treat both separators as separators for the containment check: suite
+	// files are portable, and a `..\..\x` spelling must not become traversal
+	// when the same suite runs on Windows (on POSIX the backslash is a plain
+	// filename byte, which would otherwise slip past filepath.Rel).
+	resolved := filepath.Clean(filepath.Join(baseDir, strings.ReplaceAll(rel, `\`, "/")))
 	under, err := filepath.Rel(root, resolved)
 	if err != nil || under == ".." || strings.HasPrefix(under, ".."+string(filepath.Separator)) || filepath.IsAbs(under) {
 		return "", fmt.Errorf("path %q escapes the test suite root %s", rel, root)

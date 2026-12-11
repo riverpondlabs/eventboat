@@ -42,7 +42,7 @@ func newService(t *testing.T) *ops.Service {
 const tinyPipeline = `
 apiVersion: eventboat/v1
 kind: Pipeline
-metadata: { name: tiny }
+metadata: { name: tiny, labels: { env: test, team: platform } }
 sources:
   in:
     decoder: json
@@ -109,8 +109,76 @@ func TestAdminRESTSurface(t *testing.T) {
 	cfgJSON, _ := json.Marshal(map[string]string{"config": tinyPipeline})
 	post("/admin/deploy", string(cfgJSON), http.StatusOK)
 	status := get("/admin/status.json", 200)
-	if !strings.Contains(status, `"tiny"`) {
-		t.Fatalf("status missing deployed pipeline: %s", status)
+	if !strings.Contains(status, `"tiny"`) || !strings.Contains(status, `"env":"test"`) {
+		t.Fatalf("status missing deployed pipeline or labels: %s", status)
+	}
+	if status := get("/admin/status.json?labelSelector=team%3Dplatform", 200); !strings.Contains(status, `"tiny"`) {
+		t.Fatalf("label selector missed the pipeline: %s", status)
+	}
+	if status := get("/admin/status.json?labelSelector=team%3Dother", 200); strings.Contains(status, `"tiny"`) {
+		t.Fatalf("label selector returned a non-matching pipeline: %s", status)
+	}
+	get("/admin/status.json?labelSelector=bad%20key", http.StatusBadRequest)
+
+	// A dry run reports the semantic diff and touches nothing: the deployed
+	// instance keeps its generation and its old label.
+	changed := strings.Replace(tinyPipeline, "env: test", "env: prod", 1)
+	dryBody, _ := json.Marshal(map[string]any{"config": changed, "dry_run": true})
+	out := post("/admin/deploy", string(dryBody), http.StatusOK)
+	if !strings.Contains(out, `"changed":true`) || !strings.Contains(out, `"env"`) || !strings.Contains(out, `"deployed":true`) {
+		t.Fatalf("dry-run summary missing the diff: %s", out)
+	}
+	after := get("/admin/status.json", 200)
+	if !strings.Contains(after, `"generation":1`) || !strings.Contains(after, `"env":"test"`) {
+		t.Fatalf("dry run mutated the deployment: %s", after)
+	}
+	if out := post("/admin/deploy", `{"config":"kind: Pipeline\n","dry_run":true}`, http.StatusBadRequest); !strings.Contains(out, "dry run rejected") {
+		t.Fatalf("bad dry-run diagnostics: %s", out)
+	}
+
+	// A configs batch is one release: every document is verified before any
+	// starts, and the response lists each deployed pipeline.
+	tiny2 := `
+apiVersion: eventboat/v1
+kind: Pipeline
+metadata: { name: tiny2 }
+sources:
+  in:
+    decoder: json
+    file: { path: tiny2.jsonl }
+sinks:
+  out:
+    depends_on: [in]
+    debug: {}
+`
+	batchBody, _ := json.Marshal(map[string]any{"configs": []string{tinyPipeline, tiny2}})
+	if out := post("/admin/deploy", string(batchBody), http.StatusOK); !strings.Contains(out, `"pipelines"`) || !strings.Contains(out, `"tiny2"`) {
+		t.Fatalf("batch summary = %s", out)
+	}
+	if status := get("/admin/status.json", 200); !strings.Contains(status, `"tiny2"`) {
+		t.Fatalf("batch deploy missing from status: %s", status)
+	}
+	post("/admin/deploy", `{"config":"kind: Pipeline\n","configs":["x"]}`, http.StatusBadRequest)
+	badBatch, _ := json.Marshal(map[string]any{"configs": []string{tiny2, "kind: Pipeline\n"}})
+	if body := post("/admin/deploy", string(badBatch), http.StatusBadRequest); !strings.Contains(body, "nothing was applied") {
+		t.Fatalf("bad batch diagnostics = %s", body)
+	}
+	// A namespace makes the same name a separate identity, and the qualified
+	// key (with its slash) addresses it on the pipeline routes.
+	nsPipeline := strings.Replace(tiny2, "metadata: { name: tiny2 }", "metadata: { name: tiny2, namespace: team }", 1)
+	nsBody, _ := json.Marshal(map[string]string{"config": nsPipeline})
+	post("/admin/deploy", string(nsBody), http.StatusOK)
+	if status := get("/admin/status.json", 200); !strings.Contains(status, `"pipeline":"team/tiny2"`) || !strings.Contains(status, `"namespace":"team"`) {
+		t.Fatalf("namespaced status = %s", status)
+	}
+	// The bare tiny2 and team/tiny2 are independent instances.
+	if status := get("/admin/status.json", 200); !strings.Contains(status, `"pipeline":"tiny2"`) {
+		t.Fatalf("bare tiny2 disappeared under a namespaced deploy: %s", status)
+	}
+	post("/admin/pause/team/tiny2", "", http.StatusOK)
+	post("/admin/remove/team/tiny2", "", http.StatusOK)
+	if status := get("/admin/status.json", 200); strings.Contains(status, `"team/tiny2"`) || !strings.Contains(status, `"pipeline":"tiny2"`) {
+		t.Fatalf("remove by qualified key = %s", status)
 	}
 
 	// Catalog and the UI are served.
@@ -138,6 +206,24 @@ func TestAdminRESTSurface(t *testing.T) {
 	if !strings.Contains(string(buf[:n]), "event:") {
 		t.Fatalf("SSE stream did not send events: %s", buf[:n])
 	}
+
+	// A changed deploy leaves a rollback target; the endpoint returns the
+	// deploy summary of the restored version.
+	changedJSON, _ := json.Marshal(map[string]string{
+		"config": strings.Replace(tinyPipeline, "out.jsonl", "out2.jsonl", 1),
+	})
+	post("/admin/deploy", string(changedJSON), http.StatusOK)
+	if body := post("/admin/rollback/tiny", "", http.StatusOK); !strings.Contains(body, `"pipeline":"tiny"`) {
+		t.Fatalf("rollback summary = %s", body)
+	}
+
+	// Removal is explicit: the pipeline leaves status and a second remove is
+	// a not-found (the thin handler maps the ops error).
+	post("/admin/remove/tiny", "", http.StatusOK)
+	if status := get("/admin/status.json", 200); strings.Contains(status, `"tiny"`) {
+		t.Fatalf("removed pipeline still in status: %s", status)
+	}
+	post("/admin/remove/tiny", "", http.StatusNotFound)
 }
 
 // A configured token guards EVERY endpoint on the listener (the write

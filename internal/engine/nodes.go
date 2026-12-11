@@ -4,8 +4,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math/rand/v2"
 	"time"
 
+	"github.com/riverpondlabs/eventboat/internal/delivery"
 	"github.com/riverpondlabs/eventboat/internal/ir"
 	"github.com/riverpondlabs/eventboat/internal/registry"
 	"github.com/riverpondlabs/eventboat/internal/store"
@@ -50,15 +52,15 @@ func (e *Engine) runTransform(node *ir.Node) {
 // branches, the split plugin's 1→N contract.
 func (e *Engine) processTransform(node *ir.Node, inst *instance, t registry.Transform) {
 	e.Metrics.TransformRuns.Add(1)
-	retries, backoff := e.deliveryOf(inst.via)
+	policy := e.deliveryOf(inst.via)
 	start := time.Now()
 
 	var outputs []*registry.Message
 	var aerr error
-	for attempt := 0; attempt <= retries; attempt++ {
+	for attempt := 0; attempt <= policy.retries; attempt++ {
 		if attempt > 0 {
 			e.Metrics.Retries.Add(1)
-			if !e.sleepBackoff(backoff, attempt) {
+			if !e.sleepBackoff(policy, attempt) {
 				// Shutting down mid-retry: leave uncommitted for replay.
 				return
 			}
@@ -84,9 +86,9 @@ func (e *Engine) processTransform(node *ir.Node, inst *instance, t registry.Tran
 	record := func(failed bool) {
 		switch flavor {
 		case "script":
-			e.Opts.Obs.RecordScript(e.IR.Config.Name, node.Name, time.Since(start), failed && kind == registry.FailureSteps)
+			e.Opts.Obs.RecordScript(e.IR.Config.Key(), node.Name, time.Since(start), failed && kind == registry.FailureSteps)
 		case "wasm":
-			e.Opts.Obs.RecordWasm(e.IR.Config.Name, node.Name, time.Since(start), failed && kind == registry.FailureTimeout)
+			e.Opts.Obs.RecordWasm(e.IR.Config.Key(), node.Name, time.Since(start), failed && kind == registry.FailureTimeout)
 		default:
 			// Generic branch (the documented promise — split and third-party
 			// flavors): no per-flavor instrument exists, so the execution is
@@ -104,7 +106,7 @@ func (e *Engine) processTransform(node *ir.Node, inst *instance, t registry.Tran
 	record(false)
 	if len(outputs) == 0 {
 		e.Metrics.NoMatch.Add(1)
-		e.Opts.Obs.RecordNoMatch(e.IR.Config.Name, node.Name)
+		e.Opts.Obs.RecordNoMatch(e.IR.Config.Key(), node.Name)
 		e.commit.done(inst.seq)
 		return
 	}
@@ -199,8 +201,11 @@ func (e *Engine) writeBatch(node *ir.Node, sink registry.Sink, insts []*instance
 		msg  registry.Message
 	}
 	var batch []ready
-	retries, backoff := 0, "exponential"
+	policy := deliveryPolicy{backoff: "exponential"}
+	backoffMixed := false
 	timeoutMs := 0
+	retryAll := false
+	retryClasses := map[delivery.Kind]bool{}
 	for _, inst := range insts {
 		m := inst.msg
 		if m.Decoded != nil {
@@ -217,17 +222,48 @@ func (e *Engine) writeBatch(node *ir.Node, sink registry.Sink, insts []*instance
 			}
 		}
 		if inst.via != nil {
-			if inst.via.Retries > retries {
-				retries = inst.via.Retries
+			if inst.via.Retries > policy.retries {
+				policy.retries = inst.via.Retries
 			}
 			if inst.via.TimeoutMs > timeoutMs {
 				timeoutMs = inst.via.TimeoutMs
 			}
+			// Mixed batches take the strictest rule per dimension: the
+			// largest cap, and jitter if any edge asks for it. Disagreeing
+			// backoff kinds fall back to exponential (the historical rule).
+			if viaMax := time.Duration(inst.via.MaxIntervalMs) * time.Millisecond; viaMax > policy.maxInterval {
+				policy.maxInterval = viaMax
+			}
+			if inst.via.Jitter == "full" {
+				policy.jitter = "full"
+			}
+			if policy.backoff == "" {
+				policy.backoff = inst.via.Backoff
+			} else if policy.backoff != inst.via.Backoff {
+				backoffMixed = true
+			}
+			if len(inst.via.RetryOn) == 0 {
+				// An edge without retry_on keeps the historical retry-all
+				// rule, and a mixed batch takes the most permissive rule.
+				retryAll = true
+			} else {
+				for _, class := range inst.via.RetryOn {
+					retryClasses[delivery.Kind(class)] = true
+				}
+			}
+		} else {
+			retryAll = true
 		}
 		batch = append(batch, ready{inst: inst, msg: m})
 	}
 	if len(batch) == 0 {
 		return
+	}
+	if backoffMixed || policy.backoff == "" {
+		policy.backoff = "exponential"
+	}
+	if !retryAll && len(retryClasses) > 0 {
+		policy.retryOn = retryClasses
 	}
 	timeout := e.Opts.DefaultTimeout
 	if timeoutMs > 0 {
@@ -239,18 +275,18 @@ func (e *Engine) writeBatch(node *ir.Node, sink registry.Sink, insts []*instance
 		msgs[i] = r.msg
 	}
 	var lastErr error
-	for attempt := 0; attempt <= retries; attempt++ {
+	for attempt := 0; attempt <= policy.retries; attempt++ {
 		if attempt > 0 {
 			e.Metrics.Retries.Add(1)
-			e.Opts.Obs.RecordRetry(e.IR.Config.Name, node.Name)
-			if !e.sleepBackoff(backoff, attempt) {
+			e.Opts.Obs.RecordRetry(e.IR.Config.Key(), node.Name)
+			if !e.sleepBackoff(policy, attempt) {
 				return // shutdown: uncommitted, replayed later
 			}
 		}
 		writeCtx, cancel := context.WithTimeout(e.ctx, timeout)
 		writeStart := time.Now()
 		werr := sink.Write(writeCtx, msgs)
-		e.Opts.Obs.RecordSinkWrite(e.IR.Config.Name, node.Name, time.Since(writeStart))
+		e.Opts.Obs.RecordSinkWrite(e.IR.Config.Key(), node.Name, time.Since(writeStart))
 		cancel()
 		if werr == nil {
 			for _, r := range batch {
@@ -259,11 +295,20 @@ func (e *Engine) writeBatch(node *ir.Node, sink registry.Sink, insts []*instance
 			return
 		}
 		lastErr = werr
+		if policy.retryOn != nil && !policy.retryOn[delivery.KindOf(werr)] {
+			// The edge does not retry this class: sending the same payload
+			// again would only repeat the failure.
+			break
+		}
+	}
+	reason := "delivery: sink write failed after retries: " + lastErr.Error()
+	if policy.retryOn != nil && !policy.retryOn[delivery.KindOf(lastErr)] {
+		reason = fmt.Sprintf("delivery: sink write failed (class %s is not in retry_on): %v", delivery.KindOf(lastErr), lastErr)
 	}
 	for _, r := range batch {
 		if r.inst.via != nil && !r.inst.via.Required {
 			e.Metrics.OptionalDrops.Add(1)
-			e.Opts.Obs.RecordOptionalDrop(e.IR.Config.Name, r.inst.via.From+" -> "+node.Name)
+			e.Opts.Obs.RecordOptionalDrop(e.IR.Config.Key(), r.inst.via.From+" -> "+node.Name)
 			e.commit.done(r.inst.seq)
 			continue
 		}
@@ -271,7 +316,7 @@ func (e *Engine) writeBatch(node *ir.Node, sink registry.Sink, insts []*instance
 		// guardrail refusal (victorialogs encoded-line checks) must be
 		// triageable from the DLQ row alone, not inferred from "delivery
 		// failed".
-		e.deadLetter(r.inst, node.Name, store.DLClassDelivery, "delivery: sink write failed after retries: "+lastErr.Error(), "")
+		e.deadLetter(r.inst, node.Name, store.DLClassDelivery, reason, "")
 	}
 }
 
@@ -338,12 +383,12 @@ func (e *Engine) writeDeadLetter(ctx context.Context, seq int64, dl store.DeadLe
 		err := e.Store.WriteDeadLetter(dl)
 		if err == nil {
 			e.Metrics.DeadLettered.Add(1)
-			e.Opts.Obs.RecordDeadLetter(e.IR.Config.Name, dl.Node, classLabel(dl.Class))
+			e.Opts.Obs.RecordDeadLetter(e.IR.Config.Key(), dl.Node, classLabel(dl.Class))
 			e.finishSpan(seq, "dead_letter", dl.Reason)
 			return nil
 		}
 		e.Metrics.DlqFailures.Add(1)
-		e.Opts.Obs.RecordDlqFailure(e.IR.Config.Name)
+		e.Opts.Obs.RecordDlqFailure(e.IR.Config.Key())
 		select {
 		case <-time.After(e.Opts.DLBackoff):
 		case <-ctx.Done():
@@ -362,29 +407,60 @@ func classLabel(class string) string {
 	return class
 }
 
-func (e *Engine) deliveryOf(edge *ir.Edge) (retries int, backoff string) {
-	if edge == nil {
-		return 0, "exponential"
-	}
-	return edge.Retries, edge.Backoff
+// deliveryPolicy is the resolved retry policy of one edge (or of a mixed
+// sink batch, merged by writeBatch).
+type deliveryPolicy struct {
+	retries     int
+	backoff     string
+	maxInterval time.Duration
+	jitter      string
+	// retryOn restricts retries to these sink failure classes; nil retries
+	// every class (the historical rule). Only sink writes consult it —
+	// transform failures are classified by a different taxonomy.
+	retryOn map[delivery.Kind]bool
 }
 
-func (e *Engine) sleepBackoff(backoff string, attempt int) bool {
-	d := e.Opts.BackoffBase
-	if backoff == "constant" {
-		// base
-	} else {
-		d <<= min(attempt-1, 16)
-		if d > 30*time.Second {
-			d = 30 * time.Second
-		}
+func (e *Engine) deliveryOf(edge *ir.Edge) deliveryPolicy {
+	if edge == nil {
+		return deliveryPolicy{backoff: "exponential"}
 	}
+	return deliveryPolicy{
+		retries:     edge.Retries,
+		backoff:     edge.Backoff,
+		maxInterval: time.Duration(edge.MaxIntervalMs) * time.Millisecond,
+		jitter:      edge.Jitter,
+	}
+}
+
+func (e *Engine) sleepBackoff(policy deliveryPolicy, attempt int) bool {
+	d := backoffDelay(policy, attempt, e.Opts.BackoffBase)
 	select {
 	case <-time.After(d):
 		return true
 	case <-e.ctx.Done():
 		return false
 	}
+}
+
+// backoffDelay computes the retry sleep: the base doubles per attempt for
+// exponential backoff (capped at max_interval_ms, or 30s by default), stays
+// flat for constant, and full jitter then picks uniformly in [0, delay].
+func backoffDelay(policy deliveryPolicy, attempt int, base time.Duration) time.Duration {
+	d := base
+	if policy.backoff != "constant" {
+		d <<= min(attempt-1, 16)
+	}
+	limit := 30 * time.Second
+	if policy.maxInterval > 0 {
+		limit = policy.maxInterval
+	}
+	if d > limit {
+		d = limit
+	}
+	if policy.jitter == "full" && d > 0 {
+		d = time.Duration(rand.Int64N(int64(d) + 1))
+	}
+	return d
 }
 
 func edgeLabel(edge *ir.Edge) string {

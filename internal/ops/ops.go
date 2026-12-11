@@ -4,11 +4,16 @@
 package ops
 
 import (
+	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"os"
+	"path"
 	"path/filepath"
 	"sort"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -16,6 +21,7 @@ import (
 	"github.com/riverpondlabs/eventboat/internal/config"
 	"github.com/riverpondlabs/eventboat/internal/dlq"
 	"github.com/riverpondlabs/eventboat/internal/engine"
+	"github.com/riverpondlabs/eventboat/internal/fsname"
 	"github.com/riverpondlabs/eventboat/internal/ir"
 	"github.com/riverpondlabs/eventboat/internal/jobs"
 	"github.com/riverpondlabs/eventboat/internal/obs"
@@ -45,6 +51,18 @@ type Options struct {
 	Clock func() time.Time
 	// Obs receives telemetry (nil disables).
 	Obs *obs.Obs
+	// ExecPolicy gates grpc: process plugins at deploy time. nil means
+	// unrestricted (the historical behavior for direct library/CLI use);
+	// daemon surfaces pass the Runtime config's plugins: block.
+	ExecPolicy *ExecPolicy
+}
+
+// ExecPolicy is the deploy-time execution boundary for out-of-process
+// plugins. It is deliberately narrow: only grpc.command launches a process;
+// Starlark and wasm are sandboxed, and hooks are inline builtin sinks.
+type ExecPolicy struct {
+	Allow    bool
+	Commands []string // path.Match globs against command[0]; empty = any
 }
 
 // Service manages the running pipelines of one Eventboat process.
@@ -55,6 +73,12 @@ type Service struct {
 	mu         sync.Mutex
 	pipelines  map[string]*managed
 	lifecycles map[string]*sync.Mutex // per-pipeline lifecycle serialization
+
+	// reloadMu guards reloadErrs: the last directory-reload failure per
+	// pipeline. It is written only by the reload loop (Record/Clear) and read
+	// by Status, never while mu is held elsewhere — no lock-order inversion.
+	reloadMu   sync.Mutex
+	reloadErrs map[string]reloadFailure
 
 	tailMu sync.Mutex
 	tails  map[string][]TailEntry // node → recent deliveries (bounded)
@@ -86,6 +110,14 @@ type managed struct {
 	cancel  context.CancelFunc
 	done    chan struct{}
 	started time.Time
+
+	// Deployment identity. hash is the SHA-256 of the submitted config
+	// bytes; generation counts successful Deploys of this name in this
+	// process (Resume keeps the instance's identity); deployedAt is the
+	// start time. Immutable after startManaged installs the instance.
+	hash       string
+	generation int64
+	deployedAt time.Time
 
 	lease     store.Lease
 	leaseOnce sync.Once
@@ -308,38 +340,192 @@ func (s *Service) Deploy(ctx context.Context, configContent string) (map[string]
 	if res.Pipeline == nil {
 		return nil, fmt.Errorf("deploy rejected: verify failed:\n%s", res.Diagnostics.ErrorLines())
 	}
-	cfg := res.Config
+	return s.deployVerified(ctx, res, configContent)
+}
 
-	// Persist the deployed config (jobs reload it per run; restarts re-read it).
-	file := filepath.Join(deployDir, cfg.Name+".yaml")
+// deployVerified installs one already-verified document. The caller does not
+// hold the pipeline's lifecycle mutex; this acquires it, which is the same
+// serialization Deploy has always used. Batch deploys reuse the verification
+// they performed up front instead of parsing the document twice.
+func (s *Service) deployVerified(ctx context.Context, res *verify.Result, configContent string) (map[string]any, error) {
+	deployDir := filepath.Join(s.opts.DataDir, "pipelines")
+	if err := os.MkdirAll(deployDir, 0o755); err != nil {
+		return nil, err
+	}
+	lk := s.lifecycle(res.Config.Name)
+	lk.Lock()
+	defer lk.Unlock()
+	return s.deployLocked(ctx, res, configContent, deployDir)
+}
+
+// deployLocked performs the write/stop/start sequence. The caller owns the
+// pipeline's lifecycle mutex (the config's name is already validated).
+func (s *Service) deployLocked(ctx context.Context, res *verify.Result, configContent, deployDir string) (map[string]any, error) {
+	cfg := res.Config
+	if err := s.checkExecPolicy(cfg); err != nil {
+		return nil, err
+	}
+	// The key (namespace/name or the bare name) is the deployment identity:
+	// it names the deployed file, the lifecycle mutex, the status entry and
+	// the API handle, so two pipelines may share metadata.name in different
+	// namespaces without touching each other.
+	key := cfg.Key()
+	file := filepath.Join(deployDir, fsname.KeyBase(key)+".yaml")
+
+	// Persist the deployed config (jobs reload it per run; restarts re-read
+	// it). The write is inside the lifecycle lock: a concurrent Remove must
+	// never delete the file of a Deploy that has already decided to start.
+	// A changed document first moves the current copy to the rollback slot,
+	// so the last working version survives a bad replacement. Identical
+	// bytes keep the older rollback target instead of rotating a duplicate
+	// over it.
+	if err := rotateDeployed(file, []byte(configContent)); err != nil {
+		return nil, err
+	}
 	if err := os.WriteFile(file, []byte(configContent), 0o644); err != nil {
 		return nil, err
 	}
 
-	lk := s.lifecycle(cfg.Name)
-	lk.Lock()
-	defer lk.Unlock()
 	previous := "none"
-	old := s.named(cfg.Name)
+	old := s.named(key)
+	generation := int64(1)
 	if old != nil {
 		previous = old.kind
+		generation = old.generation + 1
 		if !old.shutdown() {
-			return nil, fmt.Errorf("deploy: pipeline %q: the previous instance did not stop; refusing to start a replacement while its runs may still be executing", cfg.Name)
+			return nil, fmt.Errorf("deploy: pipeline %q: the previous instance did not stop; refusing to start a replacement while its runs may still be executing", key)
 		}
 	}
-	m, err := s.startManaged(ctx, cfg, res.Pipeline, file)
+	m, err := s.startManaged(ctx, cfg, res.Pipeline, file, configHash(configContent), generation)
 	if err != nil {
 		// The old instance is stopped and no replacement exists: the
 		// pipeline is not deployed any more. Drop the entry instead of
 		// leaving a stopped instance reporting its previous status.
-		s.drop(cfg.Name, old)
+		s.drop(key, old)
 		return nil, err
 	}
-	s.emit("deploy", map[string]any{"pipeline": cfg.Name, "mode": m.kind, "replaced": previous})
+	// The deployed bytes are now the verified config, whatever the last
+	// directory reload said: a stale failure would misreport the instance.
+	s.ClearReloadFailure(key)
+	s.emit("deploy", map[string]any{
+		"pipeline": key, "mode": m.kind, "replaced": previous,
+		"config_hash": m.hash, "generation": m.generation,
+	})
 	return map[string]any{
-		"pipeline": cfg.Name, "mode": m.kind, "replaced": previous,
-		"nodes": len(cfg.Order),
+		"pipeline": key, "mode": m.kind, "replaced": previous,
+		"nodes": len(cfg.Order), "config_hash": m.hash, "generation": m.generation,
 	}, nil
+}
+
+// rotateDeployed preserves the current deployed bytes as the rollback
+// target before a changed document replaces them. It is a copy, not a
+// rename: if writing the new document fails, the current file is still the
+// version the running instance was started from (when old is nil — a
+// restart re-deploy — there is no instance, but keeping the current file
+// intact still preserves the rollback target).
+func rotateDeployed(file string, next []byte) error {
+	current, err := os.ReadFile(file)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return nil
+		}
+		return err
+	}
+	if bytes.Equal(current, next) {
+		return nil
+	}
+	return os.WriteFile(file+".previous", current, 0o644)
+}
+
+// Rollback redeploys the copy saved before the last changed deploy. The
+// current config becomes the new rollback target, so repeated calls toggle
+// between the two versions; an unchanged redeploy does not consume the slot.
+// Rollback verifies before touching anything, like every write path.
+func (s *Service) Rollback(ctx context.Context, pipeline string) (map[string]any, error) {
+	deployDir := filepath.Join(s.opts.DataDir, "pipelines")
+	lk := s.lifecycle(pipeline)
+	lk.Lock()
+	defer lk.Unlock()
+	m, err := s.of(pipeline)
+	if err != nil {
+		return nil, err
+	}
+	raw, err := os.ReadFile(m.file + ".previous")
+	if err != nil {
+		if os.IsNotExist(err) {
+			return nil, fmt.Errorf("rollback: pipeline %q has no previous deployment", pipeline)
+		}
+		return nil, fmt.Errorf("rollback: pipeline %q: read previous config: %w", pipeline, err)
+	}
+	res := verify.Bytes("rollback.yaml", raw, deployDir, s.reg, verify.Options{})
+	if res.Pipeline == nil {
+		return nil, fmt.Errorf("rollback rejected: the previous config no longer verifies:\n%s", res.Diagnostics.ErrorLines())
+	}
+	if res.Config.Key() != pipeline {
+		return nil, fmt.Errorf("rollback: pipeline %q: previous config declares %q; refusing to deploy a different pipeline", pipeline, res.Config.Key())
+	}
+	return s.deployLocked(ctx, res, string(raw), deployDir)
+}
+
+// configHash identifies the submitted configuration bytes. It intentionally
+// hashes the pre-substitution document: env/secret values are not part of
+// the deployed artifact and must never reach a status surface. The same
+// bytes produce the same hash across processes, so an operator can compare a
+// source file with a running deployment without reading the store.
+func configHash(content string) string {
+	sum := sha256.Sum256([]byte(content))
+	return "sha256:" + hex.EncodeToString(sum[:])
+}
+
+// checkExecPolicy rejects grpc: process plugins the runtime's execution
+// boundary does not allow. It runs after verify (the manifest and schema are
+// already known) and before any file is written, so a denied deploy leaves
+// the running instance and its rollback target untouched.
+func (s *Service) checkExecPolicy(cfg *config.Pipeline) error {
+	policy := s.opts.ExecPolicy
+	if policy == nil {
+		return nil
+	}
+	var denied []string
+	for _, name := range cfg.Order {
+		var node *config.Node
+		switch {
+		case cfg.Sources[name] != nil:
+			node = cfg.Sources[name]
+		case cfg.Transforms[name] != nil:
+			node = cfg.Transforms[name]
+		default:
+			node = cfg.Sinks[name]
+		}
+		if node == nil || node.Grpc == nil || len(node.Grpc.Command) == 0 {
+			continue
+		}
+		command := node.Grpc.Command[0]
+		if !policy.Allow {
+			denied = append(denied, fmt.Sprintf("%s/%s (%s)", node.Section, name, command))
+			continue
+		}
+		if len(policy.Commands) == 0 {
+			continue
+		}
+		allowed := false
+		for _, pattern := range policy.Commands {
+			if matched, _ := path.Match(pattern, command); matched {
+				allowed = true
+				break
+			}
+		}
+		if !allowed {
+			denied = append(denied, fmt.Sprintf("%s/%s (%s)", node.Section, name, command))
+		}
+	}
+	if len(denied) == 0 {
+		return nil
+	}
+	if !policy.Allow {
+		return fmt.Errorf("deploy rejected: plugin execution is disabled (plugins.allow_exec: false); refusing %s", strings.Join(denied, ", "))
+	}
+	return fmt.Errorf("deploy rejected: command not allowed by plugins.allowed_commands: %s", strings.Join(denied, ", "))
 }
 
 // lifecycle returns the per-pipeline lifecycle mutex, creating it on first
@@ -385,20 +571,25 @@ func (s *Service) drop(name string, want *managed) {
 // by the instance's goroutine before `done` closes: one writer per pipeline
 // store, across processes (candidate 08). The caller owns the per-pipeline
 // lifecycle mutex.
-func (s *Service) startManaged(ctx context.Context, cfg *config.Pipeline, pip *ir.Pipeline, file string) (*managed, error) {
-	lease, err := s.opts.Stores.Acquire(cfg.Name)
+func (s *Service) startManaged(ctx context.Context, cfg *config.Pipeline, pip *ir.Pipeline, file, hash string, generation int64) (*managed, error) {
+	key := cfg.Key()
+	lease, err := s.opts.Stores.Acquire(key)
 	if err != nil {
-		return nil, fmt.Errorf("deploy: pipeline %q: %w; use the admin/MCP surface against the running process (the `trigger` tool for job runs, `dlq_replay` for dead letters) instead of starting a second engine on the same store", cfg.Name, err)
+		return nil, fmt.Errorf("deploy: pipeline %q: %w; use the admin/MCP surface against the running process (the `trigger` tool for job runs, `dlq_replay` for dead letters) instead of starting a second engine on the same store", key, err)
 	}
 	// The instance outlives the Deploy/Resume CALL: an MCP/HTTP request
 	// context is canceled when its response is sent, which must not stop a
 	// deployed pipeline. Values ride along; cancellation is the Service's
 	// business (shutdown/Stop).
 	runCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
-	m := &managed{name: cfg.Name, file: file, cfg: cfg, pip: pip, cancel: cancel, done: make(chan struct{}), started: s.opts.Clock(), status: stateRunning, lease: lease}
+	m := &managed{
+		name: key, file: file, cfg: cfg, pip: pip, cancel: cancel,
+		done: make(chan struct{}), started: s.opts.Clock(), status: stateRunning, lease: lease,
+		hash: hash, generation: generation, deployedAt: s.opts.Clock(),
+	}
 	if cfg.IsJob() {
 		m.kind = "job"
-		st, err := s.opts.Stores.Open(cfg.Name)
+		st, err := s.opts.Stores.Open(key)
 		if err != nil {
 			cancel()
 			m.releaseLease()
@@ -438,7 +629,7 @@ func (s *Service) startManaged(ctx context.Context, cfg *config.Pipeline, pip *i
 			jm.Stop()
 		}()
 		if err := <-startup; err != nil {
-			return nil, fmt.Errorf("deploy: pipeline %q: start: %w", cfg.Name, err)
+			return nil, fmt.Errorf("deploy: pipeline %q: start: %w", key, err)
 		}
 		s.install(m)
 		return m, nil
@@ -460,7 +651,7 @@ func (s *Service) startManaged(ctx context.Context, cfg *config.Pipeline, pip *i
 		pip = built
 		m.pip = built
 	}
-	st, err := s.opts.Stores.Open(cfg.Name)
+	st, err := s.opts.Stores.Open(key)
 	if err != nil {
 		cancel()
 		m.releaseLease()
@@ -588,21 +779,45 @@ func (s *Service) Stop() {
 // failed pipeline is not a reason to restart the process.
 func (s *Service) Ready() bool { return !s.stopped.Load() }
 
+// Names lists deployed pipeline names in sorted order. It is the lightweight
+// membership read (prune/reconcile) that does not touch rate windows or
+// engine metrics the way Status does.
+func (s *Service) Names() []string {
+	s.mu.Lock()
+	out := make([]string, 0, len(s.pipelines))
+	for name := range s.pipelines {
+		out = append(out, name)
+	}
+	s.mu.Unlock()
+	sort.Strings(out)
+	return out
+}
+
 // Status snapshots every deployed pipeline (rates are deltas over the last
 // snapshot window).
 type PipelineStatus struct {
-	Pipeline     string         `json:"pipeline"`
-	Mode         string         `json:"mode"`
-	Status       string         `json:"status"`
-	Error        string         `json:"error,omitempty"`
-	Nodes        []NodeStatus   `json:"nodes"`
-	InFlight     int            `json:"in_flight"`
-	Checkpoint   int64          `json:"checkpoint"`
-	MessagesIn   int64          `json:"messages_in"`
-	Committed    int64          `json:"committed"`
-	DeadLettered int64          `json:"dead_lettered"`
-	MsgPerSec    float64        `json:"messages_per_sec"`
-	RecentRuns   []store.JobRun `json:"recent_runs,omitempty"`
+	Pipeline   string            `json:"pipeline"` // deployment key: "name" or "namespace/name"
+	Namespace  string            `json:"namespace,omitempty"`
+	Mode       string            `json:"mode"`
+	Status     string            `json:"status"`
+	Error      string            `json:"error,omitempty"`
+	ConfigHash string            `json:"config_hash"`
+	Generation int64             `json:"generation"`
+	DeployedAt time.Time         `json:"deployed_at"`
+	Labels     map[string]string `json:"labels,omitempty"`
+	// LastReloadError reports the most recent directory reload (SIGHUP) that
+	// rejected a new version of this pipeline; the deployed instance keeps
+	// running and Status stays `running`. Cleared by any successful write.
+	LastReloadError string         `json:"last_reload_error,omitempty"`
+	LastReloadAt    time.Time      `json:"last_reload_at,omitzero"`
+	Nodes           []NodeStatus   `json:"nodes"`
+	InFlight        int            `json:"in_flight"`
+	Checkpoint      int64          `json:"checkpoint"`
+	MessagesIn      int64          `json:"messages_in"`
+	Committed       int64          `json:"committed"`
+	DeadLettered    int64          `json:"dead_lettered"`
+	MsgPerSec       float64        `json:"messages_per_sec"`
+	RecentRuns      []store.JobRun `json:"recent_runs,omitempty"`
 }
 
 type NodeStatus struct {
@@ -625,7 +840,14 @@ func (s *Service) Status() []PipelineStatus {
 	out := make([]PipelineStatus, 0, len(s.pipelines))
 	for _, m := range s.pipelines {
 		m.mu.Lock()
-		st := PipelineStatus{Pipeline: m.name, Mode: m.kind, Status: m.status, Error: m.err}
+		st := PipelineStatus{
+			Pipeline: m.name, Namespace: m.cfg.Namespace, Mode: m.kind, Status: m.status, Error: m.err,
+			ConfigHash: m.hash, Generation: m.generation, DeployedAt: m.deployedAt,
+			Labels: cloneLabels(m.cfg.Labels),
+		}
+		if f, ok := s.lastReloadFailure(m.name); ok {
+			st.LastReloadError, st.LastReloadAt = f.err, f.at
+		}
 		m.mu.Unlock()
 		for _, name := range m.cfg.Order {
 			var n *config.Node
@@ -650,7 +872,7 @@ func (s *Service) Status() []PipelineStatus {
 			st.DeadLettered = m.eng.Metrics.DeadLettered.Load()
 		}
 		if m.jobs != nil {
-			if runs, err := s.jobsRuns(m.name, 5); err == nil {
+			if runs, err := s.jobsRuns(m.name, m.cfg.Name, 5); err == nil {
 				st.RecentRuns = runs
 				// Newest first: the FIRST runnable run is the latest one.
 				// The old loop kept overwriting, so several runnable runs
@@ -692,8 +914,12 @@ func (s *Service) Status() []PipelineStatus {
 	return out
 }
 
-func (s *Service) jobsRuns(name string, limit int) ([]store.JobRun, error) {
-	st, err := s.opts.Stores.Open(name)
+// jobsRuns reads run history from the store of `key`. Rows are partitioned
+// by the unqualified name (the engine and job manager write cfg.Name), which
+// is unique inside that per-key store file; the caller passes both because
+// Status already holds the managed entry and must not re-enter the map lock.
+func (s *Service) jobsRuns(key, name string, limit int) ([]store.JobRun, error) {
+	st, err := s.opts.Stores.Open(key)
 	if err != nil {
 		return nil, err
 	}
@@ -702,13 +928,14 @@ func (s *Service) jobsRuns(name string, limit int) ([]store.JobRun, error) {
 
 // Jobs lists run history for a job pipeline.
 func (s *Service) Jobs(pipeline string, limit int) ([]store.JobRun, error) {
-	if _, err := s.of(pipeline); err != nil {
+	m, err := s.of(pipeline)
+	if err != nil {
 		return nil, err
 	}
 	if limit <= 0 {
 		limit = 20
 	}
-	return s.jobsRuns(pipeline, limit)
+	return s.jobsRuns(pipeline, m.cfg.Name, limit)
 }
 
 // Trigger fires a job run. wait=true blocks for the terminal record
@@ -814,7 +1041,7 @@ func (s *Service) DeadLetterQuery(pipeline, since, where string, limit int) ([]s
 	if err != nil {
 		return nil, err
 	}
-	dls, err := st.DeadLettersSince(pipeline, sinceT)
+	dls, err := st.DeadLettersSince(m.cfg.Name, sinceT)
 	if err != nil {
 		return nil, err
 	}
@@ -866,7 +1093,7 @@ func (s *Service) DeadLetterReplay(pipeline string, ids []int64, at string) (int
 	if err != nil {
 		return 0, err
 	}
-	dls, err := st.DeadLetters(pipeline)
+	dls, err := st.DeadLetters(m.cfg.Name)
 	if err != nil {
 		return 0, err
 	}
@@ -967,9 +1194,45 @@ func (s *Service) Resume(ctx context.Context, pipeline string) error {
 	default:
 		return fmt.Errorf("pipeline %q is %s (terminal); deploy it again to restart", pipeline, m.state())
 	}
-	if _, err := s.startManaged(ctx, m.cfg, m.pip, m.file); err != nil {
+	if _, err := s.startManaged(ctx, m.cfg, m.pip, m.file, m.hash, m.generation); err != nil {
 		return err
 	}
 	s.emit("status", s.Status())
+	return nil
+}
+
+// Remove stops a deployed pipeline and deletes its deployed configuration
+// file and rollback copy. It is the explicit reconcile step for a pipeline that disappeared
+// from a watched config directory (SIGHUP reload deliberately does not prune:
+// a transiently missing mount must not undeploy the fleet). The pipeline's
+// store — spool, dead letters, job history, source states — is retained;
+// removal is a configuration-lifecycle operation, not a data purge. The call
+// waits for the instance to stop, then drops it from the status snapshot.
+func (s *Service) Remove(pipeline string) error {
+	lk := s.lifecycle(pipeline)
+	lk.Lock()
+	defer lk.Unlock()
+	m, err := s.of(pipeline)
+	if err != nil {
+		return err
+	}
+	if !m.shutdown() {
+		return fmt.Errorf("remove: pipeline %q did not stop within the drain bound; runs may still be executing", pipeline)
+	}
+	s.drop(pipeline, m)
+	s.ClearReloadFailure(pipeline)
+	s.rateMu.Lock()
+	delete(s.lastSnap, pipeline)
+	s.rateMu.Unlock()
+	s.emit("deploy", map[string]any{
+		"pipeline": pipeline, "removed": true,
+		"config_hash": m.hash, "generation": m.generation,
+	})
+	if err := os.Remove(m.file); err != nil && !os.IsNotExist(err) {
+		return fmt.Errorf("remove: pipeline %q is stopped and undeployed, but deleting %s failed: %w", pipeline, m.file, err)
+	}
+	if err := os.Remove(m.file + ".previous"); err != nil && !os.IsNotExist(err) {
+		return fmt.Errorf("remove: pipeline %q is stopped and undeployed, but deleting %s failed: %w", pipeline, m.file+".previous", err)
+	}
 	return nil
 }

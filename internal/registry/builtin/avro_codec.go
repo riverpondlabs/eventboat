@@ -27,7 +27,7 @@ func registerAvroCodec(reg *registry.Registry) error {
 			return nil, fmt.Errorf("avro codec: invalid schema: %w", err)
 		}
 		return &avroCodec{schema: parsed}, nil
-	})
+	}, registry.WithDescription("Avro binary decoder/encoder driven by an inline Avro schema."), registry.WithExample(map[string]any{"schema": `"string"`}))
 }
 
 type avroCodec struct {

@@ -1,0 +1,19 @@
+apiVersion: eventboat/v1
+kind: Pipeline
+metadata: { name: {{.Name}} }
+
+sources:
+  events:
+    decoder: json
+    kafka:
+      brokers: ["kafka:9092"]
+      topics: ["events"]
+      group_id: {{.Name}}
+
+sinks:
+  archive:
+    depends_on: [events]
+    encoder: json
+    batch: { size: 500, timeout_ms: 1000 }
+    file:
+      path: output/events.jsonl

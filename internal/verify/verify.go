@@ -22,9 +22,12 @@
 package verify
 
 import (
+	"path/filepath"
+
 	"github.com/riverpondlabs/eventboat/internal/config"
 	"github.com/riverpondlabs/eventboat/internal/ir"
 	"github.com/riverpondlabs/eventboat/internal/lang/starhost"
+	"github.com/riverpondlabs/eventboat/internal/overlay"
 	"github.com/riverpondlabs/eventboat/internal/registry"
 )
 
@@ -66,15 +69,53 @@ func LoadBytes(name string, content []byte, baseDir string) *config.Result {
 	return config.LoadBytesIn(name, baseDir, content)
 }
 
+// LoadOverlayFile is the two-stage load for a base file plus ordered
+// overlays. Relative paths inside the merged document resolve against the
+// base file's directory, exactly as a plain LoadFile would. An empty overlay
+// list is LoadFile.
+func LoadOverlayFile(base string, overlayFiles []string) *config.Result {
+	if len(overlayFiles) == 0 {
+		return config.LoadFile(base)
+	}
+	doc, err := overlay.Files(base, overlayFiles)
+	if err != nil {
+		if oe, ok := err.(*overlay.Error); ok {
+			hint := "check the overlay path"
+			if oe.Code == "overlay_parse" {
+				hint = "fix the YAML syntax"
+			}
+			return &config.Result{Diagnostics: config.Diagnostics{{
+				Severity: "error", Code: oe.Code, File: oe.File, Line: oe.Line,
+				Message: oe.Message, Hint: hint,
+			}}}
+		}
+		return &config.Result{Diagnostics: config.Diagnostics{{
+			Severity: "error", Code: "overlay_merge", File: base, Line: 0,
+			Message: err.Error(), Hint: "",
+		}}}
+	}
+	return config.LoadMerged(doc, base, filepath.Dir(base))
+}
+
+// OverlayFile verifies a base file plus ordered overlays.
+func OverlayFile(base string, overlayFiles []string, reg *registry.Registry, opts Options) *Result {
+	return finish(LoadOverlayFile(base, overlayFiles), reg, opts)
+}
+
 // Build is the second stage of the two-stage form: it compiles the (possibly
 // parameter-substituted) typed configuration into the IR. It is the only
 // production build entry; Options.ForExplain selects the retaining instance
 // lifecycle.
 func Build(cfg *config.Pipeline, reg *registry.Registry, opts Options) (*ir.Pipeline, config.Diagnostics) {
+	var pip *ir.Pipeline
+	var diags config.Diagnostics
 	if opts.ForExplain {
-		return ir.BuildForExplain(cfg, reg, opts.Star, opts.Parameters)
+		pip, diags = ir.BuildForExplain(cfg, reg, opts.Star, opts.Parameters)
+	} else {
+		pip, diags = ir.Build(cfg, reg, opts.Star, opts.Parameters)
 	}
-	return ir.Build(cfg, reg, opts.Star, opts.Parameters)
+	cfg.FillDiagnosticPaths(diags)
+	return pip, diags
 }
 
 // File verifies one pipeline file; relative paths resolve against the file's
@@ -98,6 +139,9 @@ func finish(lr *config.Result, reg *registry.Registry, opts Options) *Result {
 		pip, buildDiags := Build(lr.Pipeline, reg, opts)
 		res.Pipeline = pip
 		res.Diagnostics = append(res.Diagnostics, buildDiags...)
+	}
+	if lr.Pipeline != nil {
+		lr.Pipeline.FillDiagnosticPaths(res.Diagnostics)
 	}
 	res.OK = res.Diagnostics.StrictOK(opts.Strict)
 	return res

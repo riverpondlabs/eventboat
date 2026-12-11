@@ -2,3 +2,4 @@
 *.descr -text
 *.wasm -text
 *.db -text
+internal/cli/testdata/help/*.txt whitespace=-space-before-tab

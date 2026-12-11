@@ -14,12 +14,15 @@ import (
 type verifyOutput struct {
 	OK          bool                `json:"ok"`
 	File        string              `json:"file"`
+	Overlays    []string            `json:"overlays,omitempty"`
 	Diagnostics []config.Diagnostic `json:"diagnostics"`
 }
 
 func cmdVerify(args []string, jsonOut bool) int {
 	fs := flag.NewFlagSet("verify", flag.ContinueOnError)
 	configPath := fs.String("config", "", "pipeline configuration file")
+	var overlays stringList
+	fs.Var(&overlays, "overlay", "base+overlay merge: apply an overlay file after --config (repeatable, in order)")
 	strict := fs.Bool("strict", false, "upgrade warnings to errors")
 	if err := fs.Parse(args); err != nil {
 		return 2
@@ -38,11 +41,11 @@ func cmdVerify(args []string, jsonOut bool) int {
 	// One composition (candidate 05): the CLI reports exactly what MCP,
 	// Admin and the LSP report for the same content; only the strict policy
 	// differs, and it is applied inside the composition.
-	res := verify.File(*configPath, reg, verify.Options{Strict: *strict})
+	res := verify.OverlayFile(*configPath, overlays, reg, verify.Options{Strict: *strict})
 	diags := res.Diagnostics
 
 	if jsonOut {
-		out, _ := json.MarshalIndent(verifyOutput{OK: res.OK, File: *configPath, Diagnostics: diags}, "", "  ")
+		out, _ := json.MarshalIndent(verifyOutput{OK: res.OK, File: *configPath, Overlays: overlays, Diagnostics: diags}, "", "  ")
 		fmt.Println(string(out))
 		return exitCode(res.OK)
 	}

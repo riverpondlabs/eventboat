@@ -21,7 +21,7 @@ import (
 )
 
 type fileSourceConfig struct {
-	Path          string `json:"path" schema:"minLen=1,desc=glob (*, ?, [...]) of files to tail; one message per line"`
+	Path          string `json:"path" schema:"minLen=1,examples=logs/*.log,desc=glob (*, ?, [...]) of files to tail; one message per line"`
 	PollEvery     int    `json:"poll_every_ms" schema:"min=10,default=250,desc=scan interval: glob rescan plus per-file poll"`
 	StartAt       string `json:"start_at" schema:"enum=beginning|end,default=beginning,desc=where a newly discovered file starts"`
 	OnEOF         string `json:"on_eof" schema:"enum=tail|stop,default=tail,desc=tail keeps polling for appended lines; stop finishes the source once every tracked file is read to its end (complete batch files)"`
@@ -76,7 +76,7 @@ func registerFileSource(reg *registry.Registry) error {
 			host:          host,
 			warnf:         log.Printf,
 		}, nil
-	})
+	}, registry.WithDescription("Tails files matching a glob, one message per line, with optional multiline aggregation."), registry.WithExample(map[string]any{"path": "logs/*.log"}))
 }
 
 // buildMultiline compiles the multiline block at construction time: an

@@ -36,7 +36,7 @@ sources、transforms、sinks 通过 `depends_on` 连成显式 DAG——Eventboat
 - **可解释、可回放。** `explain` 符号化走查管道，或对样本消息实际执行
   （含脚本）；`replay` 把死信、spool 窗口、失败的作业运行重新注入——
   先用 `--dry-run` 预演一遍再动手。
-- **Agent 原生的运维面。** MCP 服务器（stdio + HTTP，14 个工具）、带
+- **Agent 原生的运维面。** MCP 服务器（stdio + HTTP，16 个工具）、带
   SSE 的 Admin REST 与只读控制台、面向编辑器的 LSP、每个命令的
   `--json`——全部是同一个 ops 服务之上的薄壳，Agent、编辑器与人看到
   的是同一份真相。
@@ -113,16 +113,25 @@ sinks:
 **Agent 与编辑器面**
 
 - **MCP：** `eventboat mcp --stdio`（Agent 宿主拉起）或 `--http`——
-  14 个工具：catalog、verify、test、explain、deploy、status、jobs、
-  trigger、tail、dlq_query、dlq_replay、drain、pause、resume。
+  16 个工具：catalog、verify、test、explain、deploy、status、jobs、
+  trigger、tail、dlq_query、dlq_replay、drain、pause、resume、remove、
+  rollback。
 - **Admin REST + SSE + 只读控制台** 挂在守护进程的管理监听上（默认
   `127.0.0.1:7788`）；Bearer token 认证，非回环绑定未配置 token 拒绝
   启动。
 - **LSP：** `eventboat lsp`——诊断来自真实 verify 管线，按插件目录与
   Schema 补全，字段 hover 文档。最小 VS Code 接入见
   [examples/editors/vscode](examples/editors/vscode)。
-- **Schema 导出：** `eventboat plugin schema --all --dir schemas/`——
-  全部插件的离线 JSON Schema 包，供 IDE 与 Agent 消费。
+- **Schema 导出：** `eventboat schema --with-plugins` 输出整文档 Schema
+  （插件字段放进 `$defs`）；`eventboat plugin schema --all --dir schemas/`
+  导出逐插件包。两者都来自同一份注册表 schema，供 IDE 与 Agent 消费。
+- **base + overlay：** `eventboat config merge base.yaml overlays/prod.yaml`
+  把一份环境无关的 pipeline 与按序 overlay 合并（map 深合并、list 整体替换、
+  `<<remove>>` 删除键）；`verify`、`run`、`explain` 接受可重复的 `--overlay`。
+  诊断会指向真正引入该字段的 base 或 overlay 文件。
+- **有效视图 + 配方：** `eventboat config show --effective` 输出带框架默认值的
+  解析后文档，默认脱敏凭据；`eventboat init --recipe file-victorialogs
+  --name collector` 渲染起始 pipeline，先 verify 再写盘。
 
 **扩展阶梯**
 
@@ -240,6 +249,12 @@ eventboat jobs show <run-id> --config examples/job-sync/pipeline.yaml
 eventboat mcp --stdio          # MCP over stdio —— 接到你的 Agent 宿主
 eventboat mcp --http           # MCP + Admin REST + SSE + 只读控制台
 eventboat lsp                  # 语言服务器（stdio）
+eventboat schema --with-plugins # 整文档 JSON Schema（IDE/Agent）
+eventboat config merge base.yaml overlays/prod.yaml --out prod.yaml  # base + overlay
+eventboat config show --config pipeline.yaml --effective             # 带默认值的有效视图
+eventboat config migrate pipeline.yaml --write                       # CRON_TZ= -> run.timezone
+eventboat init --recipe file-victorialogs --name collector           # 已验证的起始配置
+eventboat verify --config base.yaml --overlay overlays/prod.yaml    # 同样的合并，不落盘
 eventboat plugin catalog       # 全部已注册插件与版本
 eventboat plugin schema --all --dir schemas/
 ```

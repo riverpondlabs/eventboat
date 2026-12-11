@@ -6,10 +6,12 @@ import (
 	"encoding/json"
 	"flag"
 	"fmt"
+	"io/fs"
 	"net/http"
 	"os"
 	"os/signal"
 	"path/filepath"
+	"sort"
 	"strings"
 	"syscall"
 
@@ -17,6 +19,7 @@ import (
 
 	"github.com/riverpondlabs/eventboat/internal/admin"
 	"github.com/riverpondlabs/eventboat/internal/config"
+	"github.com/riverpondlabs/eventboat/internal/fsname"
 	"github.com/riverpondlabs/eventboat/internal/mcpserver"
 	"github.com/riverpondlabs/eventboat/internal/obs"
 	"github.com/riverpondlabs/eventboat/internal/ops"
@@ -33,6 +36,7 @@ func cmdMCP(args []string, jsonOut bool) int {
 	stdio := fs.Bool("stdio", false, "speak MCP over stdin/stdout (for agent hosts to spawn)")
 	httpMode := fs.Bool("http", false, "serve MCP over HTTP (Streamable HTTP) together with the admin surface (explicit: /mcp is served even when the Runtime config sets mcp.enable: false)")
 	configDir := fs.String("config-dir", "", "directory of pipeline YAML files to deploy at startup")
+	recursive := fs.Bool("recursive", false, "with --config-dir, also scan subdirectories")
 	runtimeFile := fs.String("runtime", "", "Runtime configuration file (default: ./eventboat.yaml)")
 	dataDir := fs.String("data-dir", "", "override storage.data_dir")
 	ephemeral := fs.Bool("ephemeral", false, "override storage.ephemeral (in-memory stores)")
@@ -83,7 +87,7 @@ func cmdMCP(args []string, jsonOut bool) int {
 	defer cancel()
 
 	if *configDir != "" {
-		if err := deployDir(ctx, svc, *configDir); err != nil {
+		if err := deployDir(ctx, svc, *configDir, *recursive); err != nil {
 			fmt.Fprintf(os.Stderr, "mcp: %v\n", err)
 			svc.Stop()
 			return 1
@@ -144,6 +148,10 @@ func newOpsService(reg *registry.Registry, rt runtimecfg.Config, owner *store.Ow
 		Reg:            reg,
 		SpoolRetention: rt.Storage.SpoolRetention,
 		Stores:         owner,
+		ExecPolicy: &ops.ExecPolicy{
+			Allow:    rt.Plugins.AllowExec,
+			Commands: rt.Plugins.AllowedCommands,
+		},
 	})
 	if observer != nil {
 		return svc, observer.Handler(), observer.Shutdown
@@ -164,17 +172,61 @@ func resolveAdminToken(flagToken string, rt runtimecfg.Config) string {
 	return rt.Admin.Token
 }
 
+// scanConfigFiles lists the pipeline YAML files in dir, sorted. Recursive
+// mode walks subdirectories but skips hidden ones (.git and friends); hidden
+// files in the scanned directory are still considered, as before.
+func scanConfigFiles(dir string, recursive bool) ([]string, error) {
+	isYAML := func(name string) bool {
+		switch strings.ToLower(filepath.Ext(name)) {
+		case ".yaml", ".yml":
+			return true
+		}
+		return false
+	}
+	if !recursive {
+		entries, err := os.ReadDir(dir)
+		if err != nil {
+			return nil, err
+		}
+		var paths []string
+		for _, e := range entries {
+			if e.IsDir() || !isYAML(e.Name()) {
+				continue
+			}
+			paths = append(paths, filepath.Join(dir, e.Name()))
+		}
+		return paths, nil
+	}
+	var paths []string
+	err := filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if d.IsDir() {
+			if path != dir && strings.HasPrefix(d.Name(), ".") {
+				return fs.SkipDir
+			}
+			return nil
+		}
+		if isYAML(d.Name()) {
+			paths = append(paths, path)
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	sort.Strings(paths)
+	return paths, nil
+}
+
 // deployDir verifies and deploys every pipeline YAML in a directory.
-func deployDir(ctx context.Context, svc *ops.Service, dir string) error {
-	entries, err := os.ReadDir(dir)
+func deployDir(ctx context.Context, svc *ops.Service, dir string, recursive bool) error {
+	paths, err := scanConfigFiles(dir, recursive)
 	if err != nil {
 		return err
 	}
-	for _, e := range entries {
-		if e.IsDir() || (!strings.HasSuffix(e.Name(), ".yaml") && !strings.HasSuffix(e.Name(), ".yml")) {
-			continue
-		}
-		path := filepath.Join(dir, e.Name())
+	for _, path := range paths {
 		raw, err := os.ReadFile(path)
 		if err != nil {
 			return err
@@ -189,48 +241,76 @@ func deployDir(ctx context.Context, svc *ops.Service, dir string) error {
 // reloadDir is the SIGHUP path (docs/k8s.md): it re-scans the directory and
 // deploys the new or changed pipeline files, skipping any file whose bytes
 // already match the deployed copy at <dataDir>/pipelines/<name>.yaml — a
-// reload is not a drain-and-swap of everything. Removals are not reconciled
-// (a pipeline dropped from the directory stays deployed until a restart;
-// documented). One bad file does not abort the others: the rest are
-// attempted and the first error is returned with the deployed count.
-func reloadDir(ctx context.Context, svc *ops.Service, dir, dataDir string) (int, error) {
-	entries, err := os.ReadDir(dir)
+// reload is not a drain-and-swap of everything. Removals are reconciled only
+// with prune=true, and only when every YAML file was read and parsed: a
+// transiently unreadable mount or a broken document must not be mistaken for
+// an intentional deletion. With prune, the directory is authoritative — a
+// pipeline deployed only through Admin/MCP is removed too. One bad file does
+// not abort the others: the rest are attempted and the first error is
+// returned with the deployed and removed counts.
+func reloadDir(ctx context.Context, svc *ops.Service, dir, dataDir string, prune, recursive bool) (deployed, removed int, err error) {
+	paths, err := scanConfigFiles(dir, recursive)
 	if err != nil {
-		return 0, err
+		return 0, 0, err
 	}
-	deployed, firstErr := 0, error(nil)
+	desired := map[string]bool{}
+	complete := true
+	firstErr := error(nil)
 	keep := func(err error) {
 		if firstErr == nil {
 			firstErr = err
 		}
 	}
-	for _, e := range entries {
-		if e.IsDir() {
-			continue
-		}
-		switch strings.ToLower(filepath.Ext(e.Name())) {
-		case ".yaml", ".yml":
-		default:
-			continue
-		}
-		path := filepath.Join(dir, e.Name())
+	for _, path := range paths {
 		content, err := os.ReadFile(path)
 		if err != nil {
+			complete = false
 			keep(err)
 			continue
 		}
-		if lr := config.LoadBytes(e.Name(), content); lr.Pipeline != nil && lr.Pipeline.Name != "" {
-			if prev, err := os.ReadFile(filepath.Join(dataDir, "pipelines", lr.Pipeline.Name+".yaml")); err == nil && bytes.Equal(prev, content) {
+		name, relErr := filepath.Rel(dir, path)
+		if relErr != nil {
+			name = filepath.Base(path)
+		}
+		lr := config.LoadBytes(filepath.ToSlash(name), content)
+		pipeline := ""
+		if lr.Pipeline == nil || lr.Pipeline.Name == "" {
+			// Without a name we cannot tell which deployed pipeline this
+			// file owns, so a later prune would be unsafe.
+			complete = false
+		} else {
+			pipeline = lr.Pipeline.Key()
+			desired[pipeline] = true
+			if prev, err := os.ReadFile(filepath.Join(dataDir, "pipelines", fsname.KeyBase(pipeline)+".yaml")); err == nil && bytes.Equal(prev, content) {
+				// The deployed bytes are the file's bytes: a failure recorded
+				// by an earlier reload no longer describes the instance.
+				svc.ClearReloadFailure(pipeline)
 				continue // unchanged
 			}
 		}
 		if _, err := svc.Deploy(ctx, string(content)); err != nil {
+			// Attribute the rejection to the pipeline it was meant to replace,
+			// so status can answer "the new config did not take effect". A
+			// file too broken to name stays on stderr only.
+			svc.RecordReloadFailure(pipeline, fmt.Sprintf("%s: %v", filepath.ToSlash(name), err))
 			keep(fmt.Errorf("%s: %w", path, err))
 			continue
 		}
 		deployed++
 	}
-	return deployed, firstErr
+	if prune && complete {
+		for _, name := range svc.Names() {
+			if desired[name] {
+				continue
+			}
+			if err := svc.Remove(name); err != nil {
+				keep(fmt.Errorf("remove %s: %w", name, err))
+				continue
+			}
+			removed++
+		}
+	}
+	return deployed, removed, firstErr
 }
 
 // cmdRunDir runs a config directory: continuous pipelines under engines,
@@ -238,6 +318,8 @@ func reloadDir(ctx context.Context, svc *ops.Service, dir, dataDir string) (int,
 func cmdRunDir(args []string, jsonOut bool) int {
 	fs := flag.NewFlagSet("run-dir", flag.ContinueOnError)
 	configDir := fs.String("config-dir", "", "directory of pipeline YAML files")
+	recursive := fs.Bool("recursive", false, "also scan subdirectories (hidden directories are skipped)")
+	prune := fs.Bool("prune", false, "on SIGHUP, remove deployed pipelines no longer declared in --config-dir")
 	runtimeFile := fs.String("runtime", "", "Runtime configuration file")
 	dataDir := fs.String("data-dir", "", "override storage.data_dir")
 	ephemeral := fs.Bool("ephemeral", false, "in-memory stores")
@@ -282,7 +364,7 @@ func cmdRunDir(args []string, jsonOut bool) int {
 	defer func() { _ = obsShutdown(context.Background()) }()
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer cancel()
-	if err := deployDir(ctx, svc, *configDir); err != nil {
+	if err := deployDir(ctx, svc, *configDir, *recursive); err != nil {
 		fmt.Fprintf(os.Stderr, "run: %v\n", err)
 		svc.Stop()
 		return 1
@@ -290,8 +372,9 @@ func cmdRunDir(args []string, jsonOut bool) int {
 	defer svc.Stop()
 
 	// SIGHUP reload (docs/k8s.md): re-scan the directory and deploy the new
-	// or changed files (removals need a restart). Unix-only — Windows cannot
-	// deliver SIGHUP, so the handler is dormant there.
+	// or changed files; --prune also removes pipelines the directory no
+	// longer declares. Unix-only — Windows cannot deliver SIGHUP, so the
+	// handler is dormant there.
 	hup := make(chan os.Signal, 1)
 	signal.Notify(hup, syscall.SIGHUP)
 	defer signal.Stop(hup)
@@ -301,11 +384,11 @@ func cmdRunDir(args []string, jsonOut bool) int {
 			case <-ctx.Done():
 				return
 			case <-hup:
-				n, err := reloadDir(ctx, svc, *configDir, rt.Storage.DataDir)
+				n, removed, err := reloadDir(ctx, svc, *configDir, rt.Storage.DataDir, *prune, *recursive)
 				if err != nil {
 					fmt.Fprintf(os.Stderr, "run: reload: %v\n", err)
 				}
-				fmt.Printf("eventboat: reloaded %d pipeline(s) from %s\n", n, *configDir)
+				fmt.Printf("eventboat: reloaded %d pipeline(s), removed %d, from %s\n", n, removed, *configDir)
 			}
 		}
 	}()

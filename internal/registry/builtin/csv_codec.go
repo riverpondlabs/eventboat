@@ -77,7 +77,7 @@ func registerCSVCodec(reg *registry.Registry) error {
 			return nil, fmt.Errorf("csv codec: set columns or header: true")
 		}
 		return out, nil
-	})
+	}, registry.WithDescription("Delimiter-separated decoder/encoder with typed columns and an optional header row."), registry.WithExample(map[string]any{"header": true}))
 }
 
 type csvColumn struct {

@@ -509,7 +509,7 @@ func (e *Engine) onCommit(seq int64) {
 	if !accepted.IsZero() {
 		latency = e.Opts.Clock().Sub(accepted)
 	}
-	e.Opts.Obs.RecordCommit(e.IR.Config.Name, latency)
+	e.Opts.Obs.RecordCommit(e.IR.Config.Key(), latency)
 	e.admit.release(seq)
 }
 
@@ -1161,7 +1161,7 @@ func (e *Engine) startMessageSpan(seq int64, messageID, source string) {
 	}
 	_, span := e.Opts.Obs.Tracer().Start(e.ctx, "eventboat.message",
 		trace.WithAttributes(
-			attribute.String("eventboat.pipeline", e.IR.Config.Name),
+			attribute.String("eventboat.pipeline", e.IR.Config.Key()),
 			attribute.String("eventboat.message_id", messageID),
 			attribute.String("eventboat.source", source),
 			attribute.Int64("eventboat.spool_seq", seq),
@@ -1201,7 +1201,7 @@ func (e *Engine) dispatchFrom(sourceNode string, seq int64, msg registry.Message
 		v, derr := codec.Decode(msg.Raw)
 		if derr != nil {
 			e.Metrics.DecodeErrors.Add(1)
-			e.Opts.Obs.RecordDecodeError(e.IR.Config.Name, sourceNode)
+			e.Opts.Obs.RecordDecodeError(e.IR.Config.Key(), sourceNode)
 			e.deadLetterMsg(seq, msg, sourceNode, "", store.DLClassDecode, "decode: "+derr.Error(), "")
 			return
 		}
@@ -1221,7 +1221,7 @@ func (e *Engine) fanOut(node *ir.Node, seq int64, msg registry.Message) {
 			ok, evalErr := edge.When.Eval(msg.Decoded, msg.Meta)
 			if evalErr != nil {
 				e.Metrics.CelEvalErrors.Add(1)
-				e.Opts.Obs.RecordCelError(e.IR.Config.Name, edge.From+" -> "+edge.To, edge.When.Lang())
+				e.Opts.Obs.RecordCelError(e.IR.Config.Key(), edge.From+" -> "+edge.To, edge.When.Lang())
 				continue
 			}
 			if !ok {
@@ -1232,7 +1232,7 @@ func (e *Engine) fanOut(node *ir.Node, seq int64, msg registry.Message) {
 	}
 	if len(matched) == 0 {
 		e.Metrics.NoMatch.Add(1)
-		e.Opts.Obs.RecordNoMatch(e.IR.Config.Name, node.Name)
+		e.Opts.Obs.RecordNoMatch(e.IR.Config.Key(), node.Name)
 		e.commit.done(seq)
 		return
 	}
@@ -1297,7 +1297,7 @@ func (e *Engine) dispatchInternal(node string, seq int64, msg registry.Message) 
 		v, derr := codec.Decode(msg.Raw)
 		if derr != nil {
 			e.Metrics.DecodeErrors.Add(1)
-			e.Opts.Obs.RecordDecodeError(e.IR.Config.Name, node)
+			e.Opts.Obs.RecordDecodeError(e.IR.Config.Key(), node)
 			e.deadLetterMsg(seq, msg, node, "", store.DLClassDecode, "decode: "+derr.Error(), "")
 			return
 		}
@@ -1368,7 +1368,7 @@ func (e *Engine) sampleSourceCounters() {
 				continue // first observation / reset: baseline only
 			}
 			if delta := v - prev; delta > 0 {
-				e.Opts.Obs.RecordSourceCounter(e.IR.Config.Name, node, counter, delta)
+				e.Opts.Obs.RecordSourceCounter(e.IR.Config.Key(), node, counter, delta)
 			}
 		}
 	}

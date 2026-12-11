@@ -1,10 +1,16 @@
 {
+  "examples": [
+    {
+      "path": "logs/*.log"
+    }
+  ],
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "type": "object",
   "required": ["path"],
   "properties": {
     "path": {
       "type": "string",
+      "examples": ["logs/*.log"],
       "minLength": 1,
       "description": "glob (*, ?, [...]) of files to tail; one message per line"
     },

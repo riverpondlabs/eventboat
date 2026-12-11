@@ -43,7 +43,7 @@ func registerScriptTransform(reg *registry.Registry) error {
 					Hint: "scripts bind payload, meta, constants; while/recursion are disabled"}
 			}
 			return &scriptTransform{prog: prog}, nil
-		})
+		}, registry.WithDescription("Runs Starlark over each decoded message; zero outputs filters it."), registry.WithExample("payload.total = payload.price * payload.qty"))
 }
 
 // scriptKind maps the Starlark host's typed kind onto the registry failure

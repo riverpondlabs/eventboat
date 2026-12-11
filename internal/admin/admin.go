@@ -58,9 +58,14 @@ func Handler(svc *ops.Service, metricsHandler http.Handler, mcpHandler http.Hand
 
 	// --- read surface ---
 	mux.HandleFunc("GET /admin/status.json", func(w http.ResponseWriter, r *http.Request) {
-		writeJSON(w, http.StatusOK, svc.Status())
+		out, err := svc.StatusMatching(r.URL.Query().Get("labelSelector"))
+		if err != nil {
+			fail(w, http.StatusBadRequest, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, out)
 	})
-	mux.HandleFunc("GET /admin/jobs/{pipeline}", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("GET /admin/jobs/{pipeline...}", func(w http.ResponseWriter, r *http.Request) {
 		limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
 		runs, err := svc.Jobs(r.PathValue("pipeline"), limit)
 		if err != nil {
@@ -73,7 +78,7 @@ func Handler(svc *ops.Service, metricsHandler http.Handler, mcpHandler http.Hand
 		n, _ := strconv.Atoi(r.URL.Query().Get("n"))
 		writeJSON(w, http.StatusOK, svc.Tail(r.PathValue("node"), n))
 	})
-	mux.HandleFunc("GET /admin/dlq/{pipeline}", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("GET /admin/dlq/{pipeline...}", func(w http.ResponseWriter, r *http.Request) {
 		dls, err := svc.DeadLetterQuery(r.PathValue("pipeline"), r.URL.Query().Get("since"), r.URL.Query().Get("where"), 0)
 		if err != nil {
 			fail(w, http.StatusNotFound, err)
@@ -88,19 +93,46 @@ func Handler(svc *ops.Service, metricsHandler http.Handler, mcpHandler http.Hand
 	// --- write surface (verify-first inside ops.Deploy) ---
 	mux.HandleFunc("POST /admin/deploy", func(w http.ResponseWriter, r *http.Request) {
 		var in struct {
-			Config string `json:"config"`
+			Config  string   `json:"config"`
+			Configs []string `json:"configs"`
+			DryRun  bool     `json:"dry_run"`
 		}
 		if !body(w, r, &in) {
 			return
 		}
-		summary, err := svc.Deploy(r.Context(), in.Config)
+		if len(in.Configs) > 0 {
+			if in.Config != "" {
+				fail(w, http.StatusBadRequest, fmt.Errorf("deploy: config and configs are mutually exclusive"))
+				return
+			}
+			var out []map[string]any
+			var err error
+			if in.DryRun {
+				out, err = svc.DryRunDeployAll(in.Configs)
+			} else {
+				out, err = svc.DeployAll(r.Context(), in.Configs)
+			}
+			if err != nil {
+				fail(w, http.StatusBadRequest, err)
+				return
+			}
+			writeJSON(w, http.StatusOK, map[string]any{"pipelines": out})
+			return
+		}
+		var summary map[string]any
+		var err error
+		if in.DryRun {
+			summary, err = svc.DryRunDeploy(in.Config)
+		} else {
+			summary, err = svc.Deploy(r.Context(), in.Config)
+		}
 		if err != nil {
 			fail(w, http.StatusBadRequest, err)
 			return
 		}
 		writeJSON(w, http.StatusOK, summary)
 	})
-	mux.HandleFunc("POST /admin/trigger/{pipeline}", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("POST /admin/trigger/{pipeline...}", func(w http.ResponseWriter, r *http.Request) {
 		var in struct {
 			Parameters map[string]any `json:"parameters"`
 			Wait       bool           `json:"wait"`
@@ -131,26 +163,42 @@ func Handler(svc *ops.Service, metricsHandler http.Handler, mcpHandler http.Hand
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"replayed": n})
 	})
-	mux.HandleFunc("POST /admin/drain/{pipeline}", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("POST /admin/drain/{pipeline...}", func(w http.ResponseWriter, r *http.Request) {
 		if err := svc.Drain(r.PathValue("pipeline")); err != nil {
 			fail(w, http.StatusNotFound, err)
 			return
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"status": "drained"})
 	})
-	mux.HandleFunc("POST /admin/pause/{pipeline}", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("POST /admin/pause/{pipeline...}", func(w http.ResponseWriter, r *http.Request) {
 		if err := svc.Pause(r.PathValue("pipeline")); err != nil {
 			fail(w, http.StatusNotFound, err)
 			return
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"status": "paused"})
 	})
-	mux.HandleFunc("POST /admin/resume/{pipeline}", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("POST /admin/resume/{pipeline...}", func(w http.ResponseWriter, r *http.Request) {
 		if err := svc.Resume(context.WithoutCancel(r.Context()), r.PathValue("pipeline")); err != nil {
 			fail(w, http.StatusNotFound, err)
 			return
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"status": "running"})
+	})
+	mux.HandleFunc("POST /admin/remove/{pipeline...}", func(w http.ResponseWriter, r *http.Request) {
+		pipeline := r.PathValue("pipeline")
+		if err := svc.Remove(pipeline); err != nil {
+			fail(w, http.StatusNotFound, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"pipeline": pipeline, "status": "removed"})
+	})
+	mux.HandleFunc("POST /admin/rollback/{pipeline...}", func(w http.ResponseWriter, r *http.Request) {
+		summary, err := svc.Rollback(context.WithoutCancel(r.Context()), r.PathValue("pipeline"))
+		if err != nil {
+			fail(w, http.StatusBadRequest, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, summary)
 	})
 
 	// --- SSE: status snapshots + events ---

@@ -1,0 +1,28 @@
+apiVersion: eventboat/v1
+kind: Pipeline
+metadata: { name: {{.Name}} }
+
+sources:
+  web:
+    decoder: json
+    http_server:
+      listen: 127.0.0.1:8080
+      path: /ingest
+  edge:
+    decoder: json
+    http_server:
+      listen: 127.0.0.1:8081
+      path: /ingest
+
+transforms:
+  normalize:
+    depends_on: [web, edge]
+    script: |
+      meta.collected_by = meta.source
+
+sinks:
+  store:
+    depends_on: [normalize]
+    encoder: json
+    file:
+      path: output/events.jsonl

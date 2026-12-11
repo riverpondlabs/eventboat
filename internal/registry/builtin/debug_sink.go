@@ -17,7 +17,7 @@ type debugSinkConfig struct {
 func registerDebugSink(reg *registry.Registry) error {
 	return registry.RegisterSinkT(reg, "debug", 1, func(c debugSinkConfig) (registry.Sink, error) {
 		return &debugSink{w: os.Stderr, prefix: c.Prefix}, nil
-	})
+	}, registry.WithDescription("Prints each message to stderr for pipeline debugging."), registry.WithExample(map[string]any{"prefix": "orders"}))
 }
 
 // debugSink prints each message as one line on stderr — the "just show me the

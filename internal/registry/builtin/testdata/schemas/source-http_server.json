@@ -1,4 +1,9 @@
 {
+  "examples": [
+    {
+      "listen": "127.0.0.1:8080"
+    }
+  ],
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "type": "object",
   "required": ["listen"],

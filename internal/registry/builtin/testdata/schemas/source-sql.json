@@ -1,4 +1,11 @@
 {
+  "examples": [
+    {
+      "driver": "postgres",
+      "dsn": "postgres://user:pass@localhost:5432/app",
+      "query": "SELECT id FROM events"
+    }
+  ],
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "type": "object",
   "required": ["driver", "dsn", "query"],
@@ -15,6 +22,7 @@
     },
     "query": {
       "type": "string",
+      "examples": ["SELECT id FROM events"],
       "minLength": 1,
       "description": "base query; :name placeholders bind args; key columns must be selected"
     },

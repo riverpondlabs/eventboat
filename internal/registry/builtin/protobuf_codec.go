@@ -72,7 +72,7 @@ func registerProtobufCodec(reg *registry.Registry) error {
 			return nil, fmt.Errorf("protobuf codec: %q is not a message", c.Message)
 		}
 		return &protobufCodec{desc: md}, nil
-	})
+	}, registry.WithDescription("Protobuf binary decoder/encoder driven by a FileDescriptorSet."), registry.WithExample(map[string]any{"descriptor_set": "metrics.descr", "message": "eventboat.example.Metric"}))
 }
 
 type protobufCodec struct {

@@ -4,6 +4,7 @@ metadata: { name: audit-fan-in }
 
 constants:
   system: audit-fan-in
+  batch_size: 10
 
 sources:
   orders:
@@ -19,7 +20,10 @@ sources:
 
 transforms:
   stamp:
-    depends_on: [orders, refunds]
+    # Multi-key form; equivalent to depends_on: [orders, refunds].
+    depends_on:
+      orders: null
+      refunds: null
     script: |
       meta.stream = meta.source
       payload.seen_by = constants.system
@@ -30,7 +34,7 @@ sinks:
     encoder: json
     # One write per batch: the collection shape (verify's
     # lint_collector_batch_one warns when a file-sourced pipeline leaves the
-    # effective batch.size at 1).
-    batch: { size: 10, timeout_ms: 200 }
+    # effective batch.size at 1). The numeric constant keeps its int type.
+    batch: { size: "${constants.batch_size}", timeout_ms: 200 }
     file:
       path: output/audit.jsonl

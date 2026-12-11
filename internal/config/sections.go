@@ -2,8 +2,10 @@ package config
 
 import (
 	"fmt"
+	"sort"
 	"strings"
 
+	"github.com/riverpondlabs/eventboat/internal/delivery"
 	"github.com/riverpondlabs/eventboat/internal/schema"
 )
 
@@ -25,14 +27,14 @@ func parseSection(file string, raw map[string]any, sectionKey string, section Se
 	nodesRaw, ok := sectionRaw.(map[string]any)
 	if !ok {
 		res.Diagnostics = append(res.Diagnostics, Diagnostic{
-			Severity: "error", Code: "cfg_section_type", File: file, Line: lines.line(sectionKey),
+			Severity: "error", Code: "cfg_section_type", File: lines.file(sectionKey), Line: lines.line(sectionKey),
 			Message: fmt.Sprintf("section %q must be a mapping of node name to node config", sectionKey), Hint: "",
 		})
 		return
 	}
 	if len(nodesRaw) == 0 {
 		res.Diagnostics = append(res.Diagnostics, Diagnostic{
-			Severity: "error", Code: "cfg_empty_section", File: file, Line: lines.line(sectionKey),
+			Severity: "error", Code: "cfg_empty_section", File: lines.file(sectionKey), Line: lines.line(sectionKey),
 			Message: fmt.Sprintf("section %q must not be empty", sectionKey), Hint: "",
 		})
 		return
@@ -55,13 +57,13 @@ func parseSection(file string, raw map[string]any, sectionKey string, section Se
 		if !present {
 			continue
 		}
-		node := parseNode(file, name, section, nodeRaw, lines.line(sectionKey, name), lines.line(sectionKey, name), res)
+		node := parseNode(name, section, nodeRaw, lines, sectionKey, res)
 		if node == nil {
 			continue
 		}
 		if _, dup := target[name]; dup {
 			res.Diagnostics = append(res.Diagnostics, Diagnostic{
-				Severity: "error", Code: "topo_dup_name", File: file, Line: lines.line(sectionKey, name),
+				Severity: "error", Code: "topo_dup_name", File: lines.file(sectionKey, name), Line: lines.line(sectionKey, name),
 				Message: fmt.Sprintf("duplicate node name %q in section %q", name, sectionKey), Hint: "",
 			})
 			continue
@@ -71,8 +73,10 @@ func parseSection(file string, raw map[string]any, sectionKey string, section Se
 	}
 }
 
-func parseNode(file, name string, section Section, nodeRaw any, line, pluginLine int, res *Result) *Node {
-	n := &Node{Name: name, Section: section, Line: line, PluginLine: pluginLine, Workers: 0}
+func parseNode(name string, section Section, nodeRaw any, lines *lineIndex, sectionKey string, res *Result) *Node {
+	file := lines.file(sectionKey, name)
+	line := lines.line(sectionKey, name)
+	n := &Node{Name: name, Section: section, File: file, Line: line, PluginFile: file, PluginLine: line, Workers: 0}
 	m, ok := nodeRaw.(map[string]any)
 	if !ok {
 		res.Diagnostics = append(res.Diagnostics, Diagnostic{
@@ -147,7 +151,8 @@ func parseNode(file, name string, section Section, nodeRaw any, line, pluginLine
 			return nil
 		}
 		n.Plugin = pluginKeys[0]
-		n.PluginLine = pluginLine
+		n.PluginFile = lines.file(sectionKey, name, pluginKeys[0])
+		n.PluginLine = lines.line(sectionKey, name, pluginKeys[0])
 		if section == SectionTransform {
 			// Transform plugin blocks are not forced to mappings: the script
 			// plugin's block is the Starlark source text itself. The plugin's
@@ -361,66 +366,115 @@ func parseNode(file, name string, section Section, nodeRaw any, line, pluginLine
 	return n
 }
 
-// parseDependsOn accepts a string, a list of elements, or a single object
-// element. Each element is "name" or {name: {attrs}} (redesign-v3.md §5.3).
+// parseDependsOn accepts a string, a list, or a mapping of upstream name to
+// attributes. A top-level mapping may declare several upstreams; list
+// elements remain single-key for backward compatibility (redesign-v3.md §5.3).
 func parseDependsOn(file, node string, raw any, line int, res *Result) []Edge {
-	var elements []any
 	switch t := raw.(type) {
 	case string:
-		elements = []any{t}
+		return parseDependsOnName(file, node, t, line, res)
 	case []any:
-		elements = t
-	case map[string]any:
-		elements = []any{t}
-	default:
-		res.Diagnostics = append(res.Diagnostics, Diagnostic{
-			Severity: "error", Code: "cfg_bad_depends_on", File: file, Line: line,
-			Message: fmt.Sprintf("depends_on of node %q must be a name, a list, or a single-key mapping", node),
-			Hint:    `depends_on: [ingest] or depends_on: { enrich: { when: '...' } }`,
-		})
-		return nil
-	}
-	var edges []Edge
-	for _, el := range elements {
-		switch t := el.(type) {
-		case string:
-			if strings.TrimSpace(t) == "" {
-				res.Diagnostics = append(res.Diagnostics, Diagnostic{
-					Severity: "error", Code: "cfg_bad_depends_on", File: file, Line: line,
-					Message: fmt.Sprintf("depends_on of node %q contains an empty name", node), Hint: "",
-				})
-				continue
-			}
-			edges = append(edges, Edge{From: t, Line: line})
-		case map[string]any:
-			if len(t) != 1 {
-				res.Diagnostics = append(res.Diagnostics, Diagnostic{
-					Severity: "error", Code: "cfg_bad_depends_on", File: file, Line: line,
-					Message: fmt.Sprintf("depends_on object elements of node %q must have exactly one key (the upstream name)", node),
-					Hint:    `depends_on: { enrich: { when: '...' } }`,
-				})
-				continue
-			}
-			for upstream, attrsRaw := range t {
-				attrs, ok := attrsRaw.(map[string]any)
-				if !ok {
+		if len(t) == 0 {
+			res.Diagnostics = append(res.Diagnostics, Diagnostic{
+				Severity: "error", Code: "cfg_bad_depends_on", File: file, Line: line,
+				Message: fmt.Sprintf("depends_on of node %q must not be empty", node), Hint: "",
+			})
+			return nil
+		}
+		var edges []Edge
+		for _, el := range t {
+			switch e := el.(type) {
+			case string:
+				edges = append(edges, parseDependsOnName(file, node, e, line, res)...)
+			case map[string]any:
+				if len(e) != 1 {
 					res.Diagnostics = append(res.Diagnostics, Diagnostic{
 						Severity: "error", Code: "cfg_bad_depends_on", File: file, Line: line,
-						Message: fmt.Sprintf("edge attributes for %q -> %q must be a mapping", upstream, node),
-						Hint:    `depends_on: { enrich: { when: '...' } } — attrs are optional`,
+						Message: fmt.Sprintf("depends_on list elements of node %q must have exactly one key (the upstream name)", node),
+						Hint:    `list elements stay single-key; declare several upstreams in one mapping: depends_on: { enrich: {...}, audit: {...} }`,
 					})
 					continue
 				}
-				edges = append(edges, parseEdgeAttrs(file, "depends_on", &upstream, attrs, line, res))
+				for upstream, attrsRaw := range e {
+					if edge, ok := parseDependsOnEdge(file, node, upstream, attrsRaw, line, res); ok {
+						edges = append(edges, edge)
+					}
+				}
+			default:
+				res.Diagnostics = append(res.Diagnostics, Diagnostic{
+					Severity: "error", Code: "cfg_bad_depends_on", File: file, Line: line,
+					Message: fmt.Sprintf("depends_on element of node %q must be a string or a single-key mapping", node), Hint: "",
+				})
 			}
-		default:
+		}
+		return edges
+	case map[string]any:
+		if len(t) == 0 {
 			res.Diagnostics = append(res.Diagnostics, Diagnostic{
 				Severity: "error", Code: "cfg_bad_depends_on", File: file, Line: line,
-				Message: fmt.Sprintf("depends_on element of node %q must be a string or a single-key mapping", node), Hint: "",
+				Message: fmt.Sprintf("depends_on of node %q must not be empty", node), Hint: "",
 			})
+			return nil
 		}
+		// The YAML decoder has already lost the mapping's source order. Sort
+		// the names so IR/explain output is deterministic; list form keeps
+		// document order.
+		names := make([]string, 0, len(t))
+		for name := range t {
+			names = append(names, name)
+		}
+		sort.Strings(names)
+		var edges []Edge
+		for _, upstream := range names {
+			if edge, ok := parseDependsOnEdge(file, node, upstream, t[upstream], line, res); ok {
+				edges = append(edges, edge)
+			}
+		}
+		return edges
+	default:
+		res.Diagnostics = append(res.Diagnostics, Diagnostic{
+			Severity: "error", Code: "cfg_bad_depends_on", File: file, Line: line,
+			Message: fmt.Sprintf("depends_on of node %q must be a name, a list, or a mapping of upstream name to attributes", node),
+			Hint:    `depends_on: [ingest] or depends_on: { enrich: { when: '...' }, audit: null }`,
+		})
+		return nil
 	}
-	return edges
+}
+
+func parseDependsOnName(file, node, name string, line int, res *Result) []Edge {
+	if strings.TrimSpace(name) == "" {
+		res.Diagnostics = append(res.Diagnostics, Diagnostic{
+			Severity: "error", Code: "cfg_bad_depends_on", File: file, Line: line,
+			Message: fmt.Sprintf("depends_on of node %q contains an empty name", node), Hint: "",
+		})
+		return nil
+	}
+	return []Edge{{From: name, Line: line}}
+}
+
+// parseDependsOnEdge turns one upstream entry into an edge. nil and {} both
+// mean "no attributes"; anything else must be an attribute mapping.
+func parseDependsOnEdge(file, node, upstream string, attrsRaw any, line int, res *Result) (Edge, bool) {
+	if strings.TrimSpace(upstream) == "" {
+		res.Diagnostics = append(res.Diagnostics, Diagnostic{
+			Severity: "error", Code: "cfg_bad_depends_on", File: file, Line: line,
+			Message: fmt.Sprintf("depends_on of node %q contains an empty upstream name", node), Hint: "",
+		})
+		return Edge{}, false
+	}
+	switch attrs := attrsRaw.(type) {
+	case nil:
+		return parseEdgeAttrs(file, "depends_on", &upstream, nil, line, res), true
+	case map[string]any:
+		return parseEdgeAttrs(file, "depends_on", &upstream, attrs, line, res), true
+	default:
+		res.Diagnostics = append(res.Diagnostics, Diagnostic{
+			Severity: "error", Code: "cfg_bad_depends_on", File: file, Line: line,
+			Message: fmt.Sprintf("edge attributes for %q -> %q must be a mapping or null", upstream, node),
+			Hint:    `depends_on: { enrich: { when: '...' }, audit: null } — attrs are optional`,
+		})
+		return Edge{}, false
+	}
 }
 
 // parseEdgeAttrs validates one edge attribute block. container is
@@ -578,10 +632,10 @@ func parseEdgeAttrs(file, container string, from *string, attrs map[string]any, 
 			})
 		} else {
 			for k := range dm {
-				if k != "retries" && k != "backoff" && k != "timeout_ms" {
+				if k != "retries" && k != "backoff" && k != "timeout_ms" && k != "max_interval_ms" && k != "jitter" && k != "retry_on" {
 					res.Diagnostics = append(res.Diagnostics, Diagnostic{
 						Severity: "error", Code: "cfg_unknown_field", File: file, Line: line,
-						Message: fmt.Sprintf("unknown delivery field %q", k), Hint: "allowed: retries, backoff, timeout_ms",
+						Message: fmt.Sprintf("unknown delivery field %q", k), Hint: "allowed: retries, backoff, timeout_ms, max_interval_ms, jitter, retry_on",
 					})
 				}
 			}
@@ -615,10 +669,88 @@ func parseEdgeAttrs(file, container string, from *string, attrs map[string]any, 
 					})
 				}
 			}
+			if v, ok := dm["max_interval_ms"]; ok {
+				d.MaxIntervalMs = asInt(v, -1)
+				if d.MaxIntervalMs < 0 {
+					res.Diagnostics = append(res.Diagnostics, Diagnostic{
+						Severity: "error", Code: "cfg_delivery_range", File: file, Line: line,
+						Message: "delivery.max_interval_ms must be >= 0 (0 = the engine's 30s cap)", Hint: "",
+					})
+				}
+			}
+			if v, ok := dm["jitter"].(string); ok && v != "" {
+				if v != "none" && v != "full" {
+					res.Diagnostics = append(res.Diagnostics, Diagnostic{
+						Severity: "error", Code: "cfg_delivery_jitter", File: file, Line: line,
+						Message: "delivery.jitter must be \"none\" or \"full\"", Hint: "full spreads retries over [0, computed delay]",
+					})
+				} else {
+					d.Jitter = v
+				}
+			}
+			if v, ok := dm["retry_on"]; ok {
+				d.RetryOn = parseRetryOn(v, file, line, res)
+			}
 			e.Delivery = d
 		}
 	}
 	return e
+}
+
+// parseRetryOn validates a delivery.retry_on list: a non-empty list of
+// delivery.Kind names, deduplicated in declaration order. Omitting the field
+// means "retry every class" (the historical rule); an explicit empty list is
+// rejected because it would silently disable retries entirely.
+func parseRetryOn(v any, file string, line int, res *Result) []string {
+	items, ok := v.([]any)
+	if !ok {
+		res.Diagnostics = append(res.Diagnostics, Diagnostic{
+			Severity: "error", Code: "cfg_delivery_retry_on", File: file, Line: line,
+			Message: "delivery.retry_on must be a list of failure classes",
+			Hint:    "e.g. retry_on: [timeout, connection, rate_limited, unavailable]",
+		})
+		return nil
+	}
+	if len(items) == 0 {
+		res.Diagnostics = append(res.Diagnostics, Diagnostic{
+			Severity: "error", Code: "cfg_delivery_retry_on", File: file, Line: line,
+			Message: "delivery.retry_on must list at least one class",
+			Hint:    "omit retry_on to retry every class; an empty list would disable retries",
+		})
+		return nil
+	}
+	allowed := make([]string, len(delivery.Kinds))
+	for i, k := range delivery.Kinds {
+		allowed[i] = string(k)
+	}
+	var out []string
+	seen := map[string]bool{}
+	for _, item := range items {
+		text, ok := item.(string)
+		if !ok {
+			res.Diagnostics = append(res.Diagnostics, Diagnostic{
+				Severity: "error", Code: "cfg_delivery_retry_on", File: file, Line: line,
+				Message: fmt.Sprintf("delivery.retry_on entries must be strings, got %T", item),
+				Hint:    "allowed: " + strings.Join(allowed, ", "),
+			})
+			continue
+		}
+		kind, ok := delivery.Parse(text)
+		if !ok {
+			res.Diagnostics = append(res.Diagnostics, Diagnostic{
+				Severity: "error", Code: "cfg_delivery_retry_on", File: file, Line: line,
+				Message: fmt.Sprintf("unknown delivery.retry_on class %q", text),
+				Hint:    "allowed: " + strings.Join(allowed, ", "),
+			})
+			continue
+		}
+		if seen[string(kind)] {
+			continue
+		}
+		seen[string(kind)] = true
+		out = append(out, string(kind))
+	}
+	return out
 }
 
 func asInt(v any, def int) int {

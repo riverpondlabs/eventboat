@@ -1,0 +1,15 @@
+usage: eventboat init --list | eventboat init --recipe <name> --name <pipeline> [--out DIR|FILE|-] [--force]
+
+flags:
+  -force
+    	overwrite an existing file
+  -json
+    	machine-readable output for agents and CI (the global --json, also accepted here)
+  -list
+    	list available recipes
+  -name string
+    	pipeline metadata.name
+  -out string
+    	output file, directory, or - for stdout
+  -recipe string
+    	recipe to render

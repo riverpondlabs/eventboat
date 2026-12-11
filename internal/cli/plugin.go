@@ -14,10 +14,14 @@ import (
 // cmdPlugin serves the plugin ABI surface (redesign-v3.md §6.5): the catalog
 // lists registered plugins with their ABI versions so configs can pin
 // `version:` against a known binary; `schema` exports the JSON Schemas for
-// offline consumers (IDEs, the LSP, agents — M4 §7.4).
+// offline consumers (IDEs, the LSP, agents — M4 §7.4); `docs` renders the
+// human reference page from the same catalog and schemas.
+
+const pluginUsage = "usage: eventboat [--json] plugin catalog\n       eventboat [--json] plugin schema <name>\n       eventboat plugin schema --all --dir schemas/\n       eventboat plugin docs [--out FILE]"
+
 func cmdPlugin(args []string, jsonOut bool) int {
 	if len(args) == 0 {
-		fmt.Fprint(os.Stderr, "usage: eventboat [--json] plugin catalog\n       eventboat [--json] plugin schema <name>\n       eventboat plugin schema --all --dir schemas/")
+		fmt.Fprint(os.Stderr, pluginUsage)
 		return 2
 	}
 	switch args[0] {
@@ -25,8 +29,10 @@ func cmdPlugin(args []string, jsonOut bool) int {
 		return pluginCatalog(jsonOut)
 	case "schema":
 		return pluginSchema(args[1:], jsonOut)
+	case "docs":
+		return pluginDocs(args[1:], jsonOut)
 	default:
-		fmt.Fprintf(os.Stderr, "unknown plugin subcommand %q\n\nusage: eventboat [--json] plugin catalog\n       eventboat [--json] plugin schema <name>\n       eventboat plugin schema --all --dir schemas/", args[0])
+		fmt.Fprintf(os.Stderr, "unknown plugin subcommand %q\n\n%s", args[0], pluginUsage)
 		return 2
 	}
 }
@@ -49,29 +55,35 @@ func pluginCatalog(jsonOut bool) int {
 	}
 	fmt.Println("sources:")
 	for _, s := range c.Sources {
-		caps := ""
-		if len(s.Capabilities) > 0 {
-			caps = fmt.Sprintf("  capabilities: %v", s.Capabilities)
-		}
-		fmt.Printf("  %s (v%d)%s\n", s.Name, s.Version, caps)
+		printCatalogEntry(s.Name, s.Version, s.Description, s.Capabilities)
 	}
 	fmt.Println("transforms:")
 	for _, t := range c.Transforms {
-		caps := ""
-		if len(t.Capabilities) > 0 {
-			caps = fmt.Sprintf("  capabilities: %v", t.Capabilities)
-		}
-		fmt.Printf("  %s (v%d)%s\n", t.Name, t.Version, caps)
+		printCatalogEntry(t.Name, t.Version, t.Description, t.Capabilities)
 	}
 	fmt.Println("sinks:")
 	for _, s := range c.Sinks {
-		fmt.Printf("  %s (v%d)\n", s.Name, s.Version)
+		printCatalogEntry(s.Name, s.Version, s.Description, nil)
 	}
 	fmt.Println("codecs:")
 	for _, c := range c.Codecs {
-		fmt.Printf("  %s (v%d)\n", c.Name, c.Version)
+		printCatalogEntry(c.Name, c.Version, c.Description, nil)
 	}
 	return 0
+}
+
+// printCatalogEntry renders one line: name, version, optional summary and
+// capabilities. The description is a registration-level summary, not the
+// schema field docs (those come from `plugin schema`).
+func printCatalogEntry(name string, version int, description string, capabilities []string) {
+	fmt.Printf("  %s (v%d)", name, version)
+	if description != "" {
+		fmt.Printf(" - %s", description)
+	}
+	if len(capabilities) > 0 {
+		fmt.Printf("  capabilities: %v", capabilities)
+	}
+	fmt.Println()
 }
 
 // schemaEntry is one plugin's exported schema (JSON mode / --all files).

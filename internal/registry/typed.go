@@ -18,6 +18,7 @@
 //	default=v        default value, applied to zero-valued fields after
 //	                 decode; implies optional; scalars only
 //	enum=a|b|c       allowed string values
+//	examples=a|b|c   sample values (scalar fields; shown in the schema)
 //	min=N max=N      numeric bounds (integer/number fields)
 //	minLen=N         minLength (string fields)
 //	minItems=N       minItems (array fields)
@@ -44,7 +45,7 @@ import (
 // struct C. The JSON Schema is generated from C; the factory receives a
 // decoded, defaults-applied C instead of a raw map. Cross-field validation
 // that JSON Schema cannot express stays inside build.
-func RegisterSourceT[S Source, C any](r *Registry, name string, version int, capabilities []string, build func(C) (S, error)) error {
+func RegisterSourceT[S Source, C any](r *Registry, name string, version int, capabilities []string, build func(C) (S, error), opts ...Option) error {
 	if build == nil {
 		return fmt.Errorf("plugin %q: nil factory", name)
 	}
@@ -58,11 +59,11 @@ func RegisterSourceT[S Source, C any](r *Registry, name string, version int, cap
 			return nil, err
 		}
 		return build(c)
-	})
+	}, opts...)
 }
 
 // RegisterSinkT registers a sink plugin whose config contract is the struct C.
-func RegisterSinkT[S Sink, C any](r *Registry, name string, version int, build func(C) (S, error)) error {
+func RegisterSinkT[S Sink, C any](r *Registry, name string, version int, build func(C) (S, error), opts ...Option) error {
 	if build == nil {
 		return fmt.Errorf("plugin %q: nil factory", name)
 	}
@@ -76,13 +77,13 @@ func RegisterSinkT[S Sink, C any](r *Registry, name string, version int, build f
 			return nil, err
 		}
 		return build(c)
-	})
+	}, opts...)
 }
 
 // RegisterCodecT registers a codec plugin whose config contract is the
 // struct C. dir (the pipeline file's directory) reaches build unchanged for
 // relative path resolution.
-func RegisterCodecT[C any](r *Registry, name string, version int, build func(cfg C, dir string) (Codec, error)) error {
+func RegisterCodecT[C any](r *Registry, name string, version int, build func(cfg C, dir string) (Codec, error), opts ...Option) error {
 	if build == nil {
 		return fmt.Errorf("codec %q: nil factory", name)
 	}
@@ -96,7 +97,7 @@ func RegisterCodecT[C any](r *Registry, name string, version int, build func(cfg
 			return nil, err
 		}
 		return build(c, dir)
-	})
+	}, opts...)
 }
 
 // RegisterTransformT registers a transform plugin whose config contract is
@@ -105,7 +106,7 @@ func RegisterCodecT[C any](r *Registry, name string, version int, build func(cfg
 // built-in script plugin's config is the Starlark source text itself
 // (C = string). dir (the pipeline file's directory) reaches build unchanged
 // for relative path resolution.
-func RegisterTransformT[T Transform, C any](r *Registry, name string, version int, capabilities []string, build func(cfg C, dir string) (T, error)) error {
+func RegisterTransformT[T Transform, C any](r *Registry, name string, version int, capabilities []string, build func(cfg C, dir string) (T, error), opts ...Option) error {
 	if build == nil {
 		return fmt.Errorf("transform %q: nil factory", name)
 	}
@@ -119,7 +120,7 @@ func RegisterTransformT[T Transform, C any](r *Registry, name string, version in
 			return nil, err
 		}
 		return build(c, dir)
-	})
+	}, opts...)
 }
 
 // --- schema generation ---
@@ -168,6 +169,7 @@ type fieldSpec struct {
 	hasDef   bool
 	def      string
 	enums    []string
+	examples []string
 	min, max *float64
 	minLen   *int
 	minItems *int
@@ -211,6 +213,11 @@ func parseSchemaTag(field, tag string) (fieldSpec, error) {
 				return spec, fmt.Errorf("field %s: enum= needs at least one value", field)
 			}
 			spec.enums = strings.Split(val, "|")
+		case "examples":
+			if val == "" {
+				return spec, fmt.Errorf("field %s: examples= needs at least one value", field)
+			}
+			spec.examples = strings.Split(val, "|")
 		case "min":
 			var f float64
 			if f, err = num("min", val); err == nil {
@@ -369,6 +376,42 @@ func (pb *planBuilder) valueNode(t reflect.Type, spec fieldSpec) (*schemaNode, e
 		}
 		n.set("enum", spec.enums)
 	}
+	if len(spec.examples) > 0 {
+		vals := make([]any, 0, len(spec.examples))
+		for _, example := range spec.examples {
+			switch {
+			case base.Kind() == reflect.String:
+				vals = append(vals, example)
+			case base.Kind() == reflect.Bool:
+				v, err := strconv.ParseBool(example)
+				if err != nil {
+					return nil, fmt.Errorf("examples=%q is not a bool", example)
+				}
+				vals = append(vals, v)
+			case base.Kind() >= reflect.Int && base.Kind() <= reflect.Int64:
+				v, err := strconv.ParseInt(example, 10, 64)
+				if err != nil {
+					return nil, fmt.Errorf("examples=%q is not an integer", example)
+				}
+				vals = append(vals, v)
+			case base.Kind() >= reflect.Uint && base.Kind() <= reflect.Uint64:
+				v, err := strconv.ParseUint(example, 10, 64)
+				if err != nil {
+					return nil, fmt.Errorf("examples=%q is not an unsigned integer", example)
+				}
+				vals = append(vals, v)
+			case base.Kind() == reflect.Float32 || base.Kind() == reflect.Float64:
+				v, err := strconv.ParseFloat(example, 64)
+				if err != nil {
+					return nil, fmt.Errorf("examples=%q is not a number", example)
+				}
+				vals = append(vals, v)
+			default:
+				return nil, fmt.Errorf("examples= applies to scalar fields, not %s", t)
+			}
+		}
+		n.set("examples", vals)
+	}
 	if spec.minLen != nil {
 		if base.Kind() != reflect.String {
 			return nil, fmt.Errorf("minLen= applies to string fields, not %s", t)
@@ -484,6 +527,10 @@ func renderValue(b *strings.Builder, v any, indent string) {
 		b.WriteString(strconv.FormatBool(t))
 	case int:
 		b.WriteString(strconv.Itoa(t))
+	case int64:
+		b.WriteString(strconv.FormatInt(t, 10))
+	case uint64:
+		b.WriteString(strconv.FormatUint(t, 10))
 	case float64:
 		b.WriteString(strconv.FormatFloat(t, 'g', -1, 64))
 	case []string:
@@ -493,6 +540,15 @@ func renderValue(b *strings.Builder, v any, indent string) {
 				b.WriteString(", ")
 			}
 			b.WriteString(strconv.Quote(s))
+		}
+		b.WriteByte(']')
+	case []any:
+		b.WriteByte('[')
+		for i, item := range t {
+			if i > 0 {
+				b.WriteString(", ")
+			}
+			renderValue(b, item, indent)
 		}
 		b.WriteByte(']')
 	case *schemaNode:

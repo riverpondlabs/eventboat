@@ -118,7 +118,7 @@ func (a *admission) admit(ctx context.Context, req admitRequest) (int64, error) 
 	case a.gate <- struct{}{}:
 	case <-ctx.Done():
 		e.Metrics.Backpressured.Add(1)
-		e.Opts.Obs.RecordBackpressure(e.IR.Config.Name, req.node)
+		e.Opts.Obs.RecordBackpressure(e.IR.Config.Key(), req.node)
 		return 0, ctx.Err()
 	}
 
@@ -170,17 +170,17 @@ func (a *admission) admit(ctx context.Context, req admitRequest) (int64, error) 
 		if req.mode == admitLive {
 			// The durable append latency (group-commit wait included). The
 			// inject path is operator traffic and stays untimed.
-			e.Opts.Obs.RecordSpoolAppend(e.IR.Config.Name, time.Since(spoolStart))
+			e.Opts.Obs.RecordSpoolAppend(e.IR.Config.Key(), time.Since(spoolStart))
 		}
 		if err != nil {
 			<-a.gate
 			e.Metrics.SpoolFailures.Add(1)
-			e.Opts.Obs.RecordSpoolFailure(e.IR.Config.Name)
+			e.Opts.Obs.RecordSpoolFailure(e.IR.Config.Key())
 			return 0, fmt.Errorf("engine: spool append failed; message NOT delivered: %w", err)
 		}
 		if req.mode == admitLive {
 			e.Metrics.MessagesIn.Add(1)
-			e.Opts.Obs.RecordMessageIn(e.IR.Config.Name, req.node)
+			e.Opts.Obs.RecordMessageIn(e.IR.Config.Key(), req.node)
 		}
 	} else if msg.Codec == "" {
 		// Replay: the spooled codec; a legacy row without one is json.

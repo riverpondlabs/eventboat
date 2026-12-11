@@ -2,6 +2,24 @@ package config
 
 import "strings"
 
+// FillDiagnosticPaths annotates diagnostics that have no Path with the JSON
+// Pointer of the YAML key at their source position. verify calls this after
+// both the load and build stages, so loader and IR findings share one
+// machine-usable location without every constructor carrying a path.
+func (p *Pipeline) FillDiagnosticPaths(diags Diagnostics) {
+	if p == nil || p.pathAt == nil {
+		return
+	}
+	for i := range diags {
+		if diags[i].Path != "" {
+			continue
+		}
+		if path, ok := p.pathAt[sourceKey(diags[i].File, diags[i].Line)]; ok {
+			diags[i].Path = path
+		}
+	}
+}
+
 // Diagnostics is one verify pass's ordered findings (load + build). It is a
 // first-class value (candidate 05): severity policy lives here, once, instead
 // of in eight hand-rolled scans.

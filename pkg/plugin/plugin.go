@@ -87,13 +87,17 @@ const (
 // exhaust; the run.mode: batch verify warning keys off this). Call from
 // init; an error (reserved name, duplicate, version < 1, malformed
 // constraint) means the plugin can never load — fail loudly.
-func RegisterSource[S Source, C any](name string, version int, capabilities []string, build func(C) (S, error)) error {
-	return registry.RegisterSourceT(registry.Default(), name, version, capabilities, build)
+//
+// All four Register* functions accept optional registry options; today
+// registry.WithDescription("...") adds the one-line summary shown by
+// `eventboat plugin catalog` and the generated plugin reference page.
+func RegisterSource[S Source, C any](name string, version int, capabilities []string, build func(C) (S, error), opts ...registry.Option) error {
+	return registry.RegisterSourceT(registry.Default(), name, version, capabilities, build, opts...)
 }
 
 // RegisterSink registers a sink plugin whose config contract is the struct C.
-func RegisterSink[S Sink, C any](name string, version int, build func(C) (S, error)) error {
-	return registry.RegisterSinkT(registry.Default(), name, version, build)
+func RegisterSink[S Sink, C any](name string, version int, build func(C) (S, error), opts ...registry.Option) error {
+	return registry.RegisterSinkT(registry.Default(), name, version, build, opts...)
 }
 
 // RegisterTransform registers a transform plugin. C is usually a struct but
@@ -101,8 +105,8 @@ func RegisterSink[S Sink, C any](name string, version int, build func(C) (S, err
 // text). dir is the pipeline file's directory, for configs that carry
 // relative file paths. capabilities may declare "explain-safe" (the
 // transform may be dry-run by `eventboat explain`).
-func RegisterTransform[T Transform, C any](name string, version int, capabilities []string, build func(cfg C, dir string) (T, error)) error {
-	return registry.RegisterTransformT(registry.Default(), name, version, capabilities, build)
+func RegisterTransform[T Transform, C any](name string, version int, capabilities []string, build func(cfg C, dir string) (T, error), opts ...registry.Option) error {
+	return registry.RegisterTransformT(registry.Default(), name, version, capabilities, build, opts...)
 }
 
 // RegisterCodec registers a codec plugin; codecs are referenced by the
@@ -110,8 +114,8 @@ func RegisterTransform[T Transform, C any](name string, version int, capabilitie
 // so the build can return the concrete pointer type (function values do
 // not assign covariantly); the other three kinds get this from their S/T
 // parameter directly.
-func RegisterCodec[T Codec, C any](name string, version int, build func(cfg C, dir string) (T, error)) error {
+func RegisterCodec[T Codec, C any](name string, version int, build func(cfg C, dir string) (T, error), opts ...registry.Option) error {
 	return registry.RegisterCodecT(registry.Default(), name, version, func(cfg C, dir string) (registry.Codec, error) {
 		return build(cfg, dir)
-	})
+	}, opts...)
 }

@@ -13,7 +13,6 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/robfig/cron/v3"
 	"go.starlark.net/starlark"
 
 	"github.com/riverpondlabs/eventboat/internal/config"
@@ -21,6 +20,7 @@ import (
 	"github.com/riverpondlabs/eventboat/internal/lang/cesqlhost"
 	"github.com/riverpondlabs/eventboat/internal/lang/starhost"
 	"github.com/riverpondlabs/eventboat/internal/registry"
+	"github.com/riverpondlabs/eventboat/internal/schedule"
 )
 
 func hasCap(caps []string, want string) bool {
@@ -55,16 +55,19 @@ func (c celWhen) Eval(payload, meta any) (bool, error) {
 
 // Edge is one resolved DAG edge with its compiled condition.
 type Edge struct {
-	From, To   string
-	Line       int
-	When       WhenPredicate // nil = unconditional
-	WhenSource string        // original expression text (or route-compiled text)
-	RouteName  string        // set when the edge used route sugar
-	Required   bool
-	Retries    int
-	Backoff    string
-	TimeoutMs  int
-	BufferMax  int
+	From, To      string
+	Line          int
+	When          WhenPredicate // nil = unconditional
+	WhenSource    string        // original expression text (or route-compiled text)
+	RouteName     string        // set when the edge used route sugar
+	Required      bool
+	Retries       int
+	Backoff       string
+	TimeoutMs     int
+	MaxIntervalMs int
+	Jitter        string
+	RetryOn       []string // delivery failure classes allowed to retry; empty = all
+	BufferMax     int
 }
 
 // Node is one resolved DAG node.
@@ -249,14 +252,17 @@ func buildPipeline(cfg *config.Pipeline, reg *registry.Registry, starOpts starho
 		to := p.Nodes[name]
 		for _, ce := range to.Config.DependsOn {
 			e := Edge{
-				From:      ce.From,
-				To:        name,
-				Line:      ce.Line,
-				Required:  *edgeDefaults.Required,
-				Retries:   edgeDefaults.Delivery.Retries,
-				Backoff:   edgeDefaults.Delivery.Backoff,
-				TimeoutMs: edgeDefaults.Delivery.TimeoutMs,
-				BufferMax: edgeDefaults.Buffer.MaxEvents,
+				From:          ce.From,
+				To:            name,
+				Line:          ce.Line,
+				Required:      *edgeDefaults.Required,
+				Retries:       edgeDefaults.Delivery.Retries,
+				Backoff:       edgeDefaults.Delivery.Backoff,
+				TimeoutMs:     edgeDefaults.Delivery.TimeoutMs,
+				MaxIntervalMs: edgeDefaults.Delivery.MaxIntervalMs,
+				Jitter:        edgeDefaults.Delivery.Jitter,
+				RetryOn:       edgeDefaults.Delivery.RetryOn,
+				BufferMax:     edgeDefaults.Buffer.MaxEvents,
 			}
 			whenText := ce.When
 			if ce.Route != "" {
@@ -293,6 +299,9 @@ func buildPipeline(cfg *config.Pipeline, reg *registry.Registry, starOpts starho
 				e.Retries = ce.Delivery.Retries
 				e.Backoff = ce.Delivery.Backoff
 				e.TimeoutMs = ce.Delivery.TimeoutMs
+				e.MaxIntervalMs = ce.Delivery.MaxIntervalMs
+				e.Jitter = ce.Delivery.Jitter
+				e.RetryOn = ce.Delivery.RetryOn
 			}
 			if ce.Required != nil {
 				e.Required = *ce.Required
@@ -324,7 +333,7 @@ func buildPipeline(cfg *config.Pipeline, reg *registry.Registry, starOpts starho
 	seen := map[string]string{}
 	for _, name := range p.Order {
 		if prev, dup := seen[name]; dup {
-			add(config.Diagnostic{Severity: "error", Code: "topo_dup_name", File: file, Line: p.Nodes[name].Config.Line,
+			add(config.Diagnostic{Severity: "error", Code: "topo_dup_name", File: nodeFile(p.Nodes[name], file), Line: p.Nodes[name].Config.Line,
 				Message: fmt.Sprintf("node name %q is used in both %s and %s; names are unique across all three sections", name, prev, p.Nodes[name].Section)})
 		} else {
 			seen[name] = string(p.Nodes[name].Section)
@@ -373,7 +382,7 @@ func buildPipeline(cfg *config.Pipeline, reg *registry.Registry, starOpts starho
 					// plugin that cannot exist.
 					hint = "out-of-process gRPC transforms are future work (docs/plugins.md); transforms register in-process for now"
 				}
-				add(config.Diagnostic{Severity: "error", Code: "plugin_unknown", File: file, Line: n.Config.Line,
+				add(config.Diagnostic{Severity: "error", Code: "plugin_unknown", File: nodeFile(n, file), Line: n.Config.Line,
 					Message: fmt.Sprintf("unknown transform plugin %q", n.Config.Plugin),
 					Hint:    hint})
 			} else {
@@ -418,7 +427,7 @@ func buildPipeline(cfg *config.Pipeline, reg *registry.Registry, starOpts starho
 					_, set = cfg["timeout_ms"]
 				}
 				if !set {
-					add(config.Diagnostic{Severity: "warning", Code: "wasm_no_kill_switch", File: file, Line: n.Config.Line,
+					add(config.Diagnostic{Severity: "warning", Code: "wasm_no_kill_switch", File: nodeFile(n, file), Line: n.Config.Line,
 						Message: fmt.Sprintf("transform %q runs the WASM guest without a kill switch (timeout_ms unset): a runaway guest wedges one worker until the pipeline restarts — no data is lost and the seven invariants hold", name),
 						Hint:    "set wasm timeout_ms to a positive wall-clock budget to arm per-invoke killing"})
 				}
@@ -427,7 +436,7 @@ func buildPipeline(cfg *config.Pipeline, reg *registry.Registry, starOpts starho
 			if n.Config.Grpc != nil {
 				validateExternal(p, n, reg, "source", file, add)
 			} else if _, ok := reg.LookupSource(n.Config.Plugin); !ok {
-				add(config.Diagnostic{Severity: "error", Code: "plugin_unknown", File: file, Line: n.Config.Line,
+				add(config.Diagnostic{Severity: "error", Code: "plugin_unknown", File: nodeFile(n, file), Line: n.Config.Line,
 					Message: fmt.Sprintf("unknown source plugin %q", n.Config.Plugin),
 					Hint:    "run `eventboat verify` against a binary that registers this plugin; see plugin catalog"})
 			} else {
@@ -440,14 +449,14 @@ func buildPipeline(cfg *config.Pipeline, reg *registry.Registry, starOpts starho
 			// The loader materialized the decoder (default json); no
 			// downstream re-defaulting (candidate 06).
 			if err := resolveCodec(p, reg, n.Config.Decoder, file, n, add); err != nil {
-				add(config.Diagnostic{Severity: "error", Code: "codec_unknown", File: file, Line: n.Config.Line,
+				add(config.Diagnostic{Severity: "error", Code: "codec_unknown", File: nodeFile(n, file), Line: n.Config.Line,
 					Message: fmt.Sprintf("unknown decoder %q on source %q", n.Config.Decoder, name)})
 			}
 		case config.SectionSink:
 			if n.Config.Grpc != nil {
 				validateExternal(p, n, reg, "sink", file, add)
 			} else if _, ok := reg.LookupSink(n.Config.Plugin); !ok {
-				add(config.Diagnostic{Severity: "error", Code: "plugin_unknown", File: file, Line: n.Config.Line,
+				add(config.Diagnostic{Severity: "error", Code: "plugin_unknown", File: nodeFile(n, file), Line: n.Config.Line,
 					Message: fmt.Sprintf("unknown sink plugin %q", n.Config.Plugin)})
 			} else {
 				meta, _ := reg.LookupSink(n.Config.Plugin)
@@ -457,13 +466,13 @@ func buildPipeline(cfg *config.Pipeline, reg *registry.Registry, starOpts starho
 				}
 			}
 			if err := resolveCodec(p, reg, n.Config.Encoder, file, n, add); err != nil {
-				add(config.Diagnostic{Severity: "error", Code: "codec_unknown", File: file, Line: n.Config.Line,
+				add(config.Diagnostic{Severity: "error", Code: "codec_unknown", File: nodeFile(n, file), Line: n.Config.Line,
 					Message: fmt.Sprintf("unknown encoder %q on sink %q", n.Config.Encoder, name)})
 			}
 			if n.Config.OrderKey != "" {
 				pred, err := celEnv.Compile(n.Config.OrderKey)
 				if err != nil {
-					add(config.Diagnostic{Severity: "error", Code: "expr_cel_compile", File: file, Line: n.Config.Line,
+					add(config.Diagnostic{Severity: "error", Code: "expr_cel_compile", File: nodeFile(n, file), Line: n.Config.Line,
 						Message: fmt.Sprintf("order_key on sink %q: %s", name, err.Error())})
 				} else {
 					n.OrderKey = pred
@@ -533,13 +542,13 @@ func bindingParameterNames(text string) []string {
 func validateExternal(p *Pipeline, n *Node, reg *registry.Registry, kind string, file string, add func(config.Diagnostic)) {
 	if kind == "source" {
 		if _, ok := reg.LookupSource(n.Config.Plugin); ok {
-			add(config.Diagnostic{Severity: "error", Code: "grpc_builtin_conflict", File: file, Line: n.Config.Line,
+			add(config.Diagnostic{Severity: "error", Code: "grpc_builtin_conflict", File: nodeFile(n, file), Line: n.Config.Line,
 				Message: fmt.Sprintf("plugin %q is compiled into this binary; a grpc block is only for external plugins", n.Config.Plugin),
 				Hint:    "remove the grpc block to use the compiled-in plugin, or rename the external plugin"})
 			return
 		}
 	} else if _, ok := reg.LookupSink(n.Config.Plugin); ok {
-		add(config.Diagnostic{Severity: "error", Code: "grpc_builtin_conflict", File: file, Line: n.Config.Line,
+		add(config.Diagnostic{Severity: "error", Code: "grpc_builtin_conflict", File: nodeFile(n, file), Line: n.Config.Line,
 			Message: fmt.Sprintf("plugin %q is compiled into this binary; a grpc block is only for external plugins", n.Config.Plugin),
 			Hint:    "remove the grpc block to use the compiled-in plugin, or rename the external plugin"})
 		return
@@ -549,7 +558,7 @@ func validateExternal(p *Pipeline, n *Node, reg *registry.Registry, kind string,
 		return // manifest read/shape errors were diagnosed at load time
 	}
 	if m.Name != n.Config.Plugin {
-		add(config.Diagnostic{Severity: "error", Code: "grpc_manifest_name", File: file, Line: n.Config.Line,
+		add(config.Diagnostic{Severity: "error", Code: "grpc_manifest_name", File: nodeFile(n, file), Line: n.Config.Line,
 			Message: fmt.Sprintf("manifest of plugin declares name %q but the plugin block key is %q", m.Name, n.Config.Plugin),
 			Hint:    "the plugin block key must equal the manifest (and handshake) name"})
 		return
@@ -557,7 +566,7 @@ func validateExternal(p *Pipeline, n *Node, reg *registry.Registry, kind string,
 	checkDeclaredVersion(p, n, m.Version, file, add)
 	schemaJSON, err := json.Marshal(m.ConfigSchema)
 	if err != nil {
-		add(config.Diagnostic{Severity: "error", Code: "grpc_manifest_schema", File: file, Line: n.Config.Line,
+		add(config.Diagnostic{Severity: "error", Code: "grpc_manifest_schema", File: nodeFile(n, file), Line: n.Config.Line,
 			Message: fmt.Sprintf("manifest schema of plugin %q: %v", n.Config.Plugin, err)})
 		return
 	}
@@ -573,7 +582,7 @@ func checkDeclaredVersion(p *Pipeline, n *Node, registered int, file string, add
 	if n.Config.Version == 0 || n.Config.Version == registered {
 		return
 	}
-	add(config.Diagnostic{Severity: "error", Code: "plugin_version_mismatch", File: file, Line: n.Config.Line,
+	add(config.Diagnostic{Severity: "error", Code: "plugin_version_mismatch", File: nodeFile(n, file), Line: n.Config.Line,
 		Message: fmt.Sprintf("node %q declares plugin %q version %d but version %d is %s", n.Name, n.Config.Plugin, n.Config.Version, registered, func() string {
 			if n.Config.Grpc != nil {
 				return "declared in its manifest"
@@ -593,9 +602,9 @@ func checkJobSemantics(p *Pipeline, reg *registry.Registry, parameters map[strin
 
 	// Cron syntax.
 	if job && cfg.Run.Schedule != "" {
-		if _, err := cron.ParseStandard(cfg.Run.Schedule); err != nil {
+		if _, err := schedule.Parse(cfg.Run.Schedule, cfg.Run.Timezone); err != nil {
 			add(config.Diagnostic{Severity: "error", Code: "job_bad_schedule", File: file,
-				Line: 0, Message: fmt.Sprintf("run.schedule %q is not a valid 5-field cron expression: %v", cfg.Run.Schedule, err)})
+				Line: 0, Message: fmt.Sprintf("run.schedule %q with timezone %q is not valid: %v", cfg.Run.Schedule, cfg.Run.Timezone, err)})
 		}
 	}
 
@@ -814,10 +823,24 @@ func declaredAnyBinding(text string, declared map[string]bool) bool {
 	return false
 }
 
+func nodeFile(n *Node, fallback string) string {
+	if n != nil && n.Config != nil && n.Config.File != "" {
+		return n.Config.File
+	}
+	return fallback
+}
+
+func pluginFile(n *Node, fallback string) string {
+	if n != nil && n.Config != nil && n.Config.PluginFile != "" {
+		return n.Config.PluginFile
+	}
+	return fallback
+}
+
 // addSchemaDiags converts registry schema errors into line-annotated
 // diagnostics anchored at the plugin block.
 func addSchemaDiags(file string, n *Node, err error, add func(config.Diagnostic)) {
-	add(config.Diagnostic{Severity: "error", Code: "plugin_schema", File: file, Line: n.Config.PluginLine,
+	add(config.Diagnostic{Severity: "error", Code: "plugin_schema", File: pluginFile(n, file), Line: n.Config.PluginLine,
 		Message: fmt.Sprintf("node %q: %s", n.Name, strings.ReplaceAll(err.Error(), "\n", "; ")),
 		Hint:    "the plugin block is validated against the plugin's JSON Schema; unknown or mistyped fields are errors"})
 }
@@ -856,7 +879,7 @@ func pluginCfgMap(n *config.Node) map[string]any {
 func addFactoryDiags(file string, n *Node, err error, add func(config.Diagnostic)) {
 	var te *registry.TransformError
 	if errors.As(err, &te) && te.DiagCode != "" {
-		add(config.Diagnostic{Severity: "error", Code: te.DiagCode, File: file, Line: n.Config.Line,
+		add(config.Diagnostic{Severity: "error", Code: te.DiagCode, File: nodeFile(n, file), Line: n.Config.Line,
 			Message: fmt.Sprintf("node %q: %s", n.Name, te.Err.Error()),
 			Hint:    te.Hint})
 		return
@@ -938,13 +961,13 @@ func checkTopology(p *Pipeline, file string, add func(config.Diagnostic)) {
 		switch n.Section {
 		case config.SectionSource:
 			if len(n.Out) == 0 {
-				add(config.Diagnostic{Severity: "error", Code: "topo_orphan", File: file, Line: n.Config.Line,
+				add(config.Diagnostic{Severity: "error", Code: "topo_orphan", File: nodeFile(n, file), Line: n.Config.Line,
 					Message: fmt.Sprintf("source %q has no downstream (nothing reads from it)", name),
 					Hint:    "remove it or add a depends_on: reference to it"})
 			}
 		default:
 			if len(n.In) == 0 {
-				add(config.Diagnostic{Severity: "error", Code: "topo_orphan", File: file, Line: n.Config.Line,
+				add(config.Diagnostic{Severity: "error", Code: "topo_orphan", File: nodeFile(n, file), Line: n.Config.Line,
 					Message: fmt.Sprintf("node %q has no in-edges", name),
 					Hint:    "wire it into the DAG via depends_on:"})
 			}
@@ -1321,7 +1344,7 @@ func resolveCodec(p *Pipeline, reg *registry.Registry, name, file string, n *Nod
 	}
 	c, err := reg.NewCodec(name, nil, p.Config.BaseDir)
 	if err != nil {
-		add(config.Diagnostic{Severity: "error", Code: "codec_config", File: file, Line: n.Config.Line,
+		add(config.Diagnostic{Severity: "error", Code: "codec_config", File: nodeFile(n, file), Line: n.Config.Line,
 			Message: fmt.Sprintf("codec %q: %v", name, err),
 			Hint:    "codecs that need configuration (csv/avro/protobuf) must be declared under `codecs:` and referenced by name"})
 		return nil

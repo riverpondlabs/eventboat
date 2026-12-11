@@ -5,6 +5,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"strings"
 
 	"github.com/lynx-go/commands"
 )
@@ -35,7 +36,8 @@ func NewApp() *commands.App {
 Run 'eventboat help <verb>' for a verb's usage and flags.`
 	app.Register(
 		&verifyVerb{}, &testVerb{}, &runVerb{}, &triggerVerb{}, &jobsVerb{},
-		&explainVerb{}, &replayVerb{}, &replVerb{}, &lspVerb{}, &pluginVerb{}, &mcpVerb{},
+		&explainVerb{}, &replayVerb{}, &replVerb{}, &lspVerb{}, &schemaVerb{}, &configVerb{}, &initVerb{},
+		&pluginVerb{}, &mcpVerb{},
 	)
 	return app
 }
@@ -88,10 +90,31 @@ func rebuildArgs(fs *flag.FlagSet, rest []string) []string {
 			args = append(args, "-"+f.Name+"="+f.Value.String())
 			return
 		}
+		if mv, ok := f.Value.(multiValue); ok {
+			for _, v := range mv.Values() {
+				args = append(args, "-"+f.Name, v)
+			}
+			return
+		}
 		args = append(args, "-"+f.Name, f.Value.String())
 	})
 	return append(args, rest...)
 }
+
+// multiValue is implemented by repeatable flags. flag.Value's String() is a
+// display form; rebuilding a command line needs every occurrence, in order.
+type multiValue interface {
+	Values() []string
+}
+
+type stringList []string
+
+func (s *stringList) String() string { return strings.Join(*s, ",") }
+func (s *stringList) Set(v string) error {
+	*s = append(*s, v)
+	return nil
+}
+func (s *stringList) Values() []string { return *s }
 
 // flaggy is the shared plumbing of the Flagged verbs: the framework's
 // FlagSet is kept so Run can rebuild the invocation for the executor.
@@ -107,8 +130,9 @@ func (f *flaggy) setJSON(fs *flag.FlagSet) {
 
 type verifyVerb struct {
 	flaggy
-	config string
-	strict bool
+	config   string
+	strict   bool
+	overlays stringList
 }
 
 func (v *verifyVerb) Name() string { return "verify" }
@@ -116,12 +140,13 @@ func (v *verifyVerb) Synopsis() string {
 	return "statically validate a pipeline: schema, topology, CEL+Starlark compilation, lint (§3.1)"
 }
 func (v *verifyVerb) Usage() string {
-	return "eventboat [--json] verify --config <pipeline.yaml> [--strict]"
+	return "eventboat [--json] verify --config <pipeline.yaml> [--overlay <overlay.yaml> ...] [--strict]"
 }
 
 func (v *verifyVerb) SetFlags(fs *flag.FlagSet) {
 	v.setJSON(fs)
 	fs.StringVar(&v.config, "config", "", "pipeline configuration file")
+	fs.Var(&v.overlays, "overlay", "base+overlay merge: apply an overlay file after --config (repeatable, in order)")
 	fs.BoolVar(&v.strict, "strict", false, "upgrade warnings to errors")
 }
 
@@ -147,6 +172,8 @@ type runVerb struct {
 	flaggy
 	config     string
 	configDir  string
+	recursive  bool
+	overlays   stringList
 	runtime    string
 	dataDir    string
 	ephemeral  bool
@@ -158,13 +185,15 @@ func (v *runVerb) Synopsis() string {
 	return "execute a pipeline (spool+commit+checkpoint, SQLite store); --config-dir runs every pipeline in a directory; run.mode: batch exits when every source is exhausted and all work is committed"
 }
 func (v *runVerb) Usage() string {
-	return "eventboat run --config <pipeline.yaml> [--data-dir DIR] [--ephemeral] | eventboat run --config-dir <dir> [--runtime runtime.yaml]"
+	return "eventboat run --config <pipeline.yaml> [--overlay <overlay.yaml> ...] [--data-dir DIR] [--ephemeral] | eventboat run --config-dir <dir> [--recursive] [--runtime runtime.yaml]"
 }
 
 func (v *runVerb) SetFlags(fs *flag.FlagSet) {
 	v.setJSON(fs)
 	fs.StringVar(&v.config, "config", "", "pipeline configuration file")
 	fs.StringVar(&v.configDir, "config-dir", "", "directory of pipeline YAML files (multi-pipeline daemon with admin surface)")
+	fs.BoolVar(&v.recursive, "recursive", false, "with --config-dir, also scan subdirectories")
+	fs.Var(&v.overlays, "overlay", "base+overlay merge: apply an overlay file after --config (repeatable, in order; not with --config-dir)")
 	fs.StringVar(&v.runtime, "runtime", "", "Runtime configuration file (telemetry endpoints; default: ./eventboat.yaml)")
 	fs.StringVar(&v.dataDir, "data-dir", "data", "SQLite storage directory (deployment-level concern, POC flag)")
 	fs.BoolVar(&v.ephemeral, "ephemeral", false, "in-memory store: nothing persists across restarts")
@@ -228,6 +257,7 @@ func (v *jobsVerb) Run(_ context.Context, env *commands.Environment, rest []stri
 type explainVerb struct {
 	flaggy
 	config   string
+	overlays stringList
 	message  string
 	entry    string
 	topology bool
@@ -238,12 +268,13 @@ func (v *explainVerb) Synopsis() string {
 	return "deterministic walkthrough: symbolic, message-level with real CEL/Starlark, or --topology DAG render"
 }
 func (v *explainVerb) Usage() string {
-	return "eventboat [--json] explain --config <pipeline.yaml> [--message f.json] [--topology]"
+	return "eventboat [--json] explain --config <pipeline.yaml> [--overlay <overlay.yaml> ...] [--message f.json] [--topology]"
 }
 
 func (v *explainVerb) SetFlags(fs *flag.FlagSet) {
 	v.setJSON(fs)
 	fs.StringVar(&v.config, "config", "", "pipeline configuration file")
+	fs.Var(&v.overlays, "overlay", "base+overlay merge: apply an overlay file after --config (repeatable, in order)")
 	fs.StringVar(&v.message, "message", "", "sample message JSON file (message-level evaluation)")
 	fs.StringVar(&v.entry, "at", "", "entry node for the sample message (default: first source)")
 	fs.BoolVar(&v.topology, "topology", false, "render the DAG (mermaid + ASCII) instead of a trace")
@@ -343,6 +374,30 @@ func (v *lspVerb) Run(_ context.Context, env *commands.Environment, rest []strin
 	return exitErr(cmdLSP(rest, env.RootBools["json"]), v.Usage())
 }
 
+type schemaVerb struct {
+	flaggy
+	withPlugins bool
+	out         string
+}
+
+func (v *schemaVerb) Name() string { return "schema" }
+func (v *schemaVerb) Synopsis() string {
+	return "print the pipeline document JSON Schema for editors and agents (--with-plugins embeds plugin fields)"
+}
+func (v *schemaVerb) Usage() string {
+	return "eventboat schema [--with-plugins] [--out FILE]"
+}
+
+func (v *schemaVerb) SetFlags(fs *flag.FlagSet) {
+	v.setJSON(fs)
+	fs.BoolVar(&v.withPlugins, "with-plugins", false, "embed registered plugin schemas and validate plugin blocks")
+	fs.StringVar(&v.out, "out", "-", "write to FILE (default: stdout; - is stdout)")
+}
+
+func (v *schemaVerb) Run(_ context.Context, env *commands.Environment, rest []string) error {
+	return exitErr(cmdSchema(rebuildArgs(v.fs, rest), jsonOut(env, v.json)), v.Usage())
+}
+
 // pluginVerb's subcommands (catalog, schema) carry their own flags; the
 // framework's parse stops at the subcommand word, so the arguments pass
 // through untouched to cmdPlugin.
@@ -350,10 +405,10 @@ type pluginVerb struct{ flaggy }
 
 func (v *pluginVerb) Name() string { return "plugin" }
 func (v *pluginVerb) Synopsis() string {
-	return "plugin ABI surface: catalog lists registered plugins; schema exports JSON Schemas (§6.5)"
+	return "plugin ABI surface: catalog lists registered plugins; schema exports JSON Schemas; docs renders the reference page (§6.5)"
 }
 func (v *pluginVerb) Usage() string {
-	return "eventboat [--json] plugin catalog | eventboat [--json] plugin schema <name> | eventboat plugin schema --all --dir schemas/"
+	return "eventboat [--json] plugin catalog | eventboat [--json] plugin schema <name> | eventboat plugin schema --all --dir schemas/ | eventboat plugin docs [--out FILE]"
 }
 
 func (v *pluginVerb) SetFlags(fs *flag.FlagSet) { v.setJSON(fs) }
@@ -367,6 +422,7 @@ type mcpVerb struct {
 	stdio      bool
 	httpMode   bool
 	configDir  string
+	recursive  bool
 	runtime    string
 	dataDir    string
 	ephemeral  bool
@@ -378,7 +434,7 @@ func (v *mcpVerb) Synopsis() string {
 	return "the agent operations surface: MCP tools over stdio (agent hosts) or HTTP (with Admin REST + SSE + UI)"
 }
 func (v *mcpVerb) Usage() string {
-	return "eventboat mcp (--stdio | --http) [--config-dir <dir>] [--data-dir DIR]"
+	return "eventboat mcp (--stdio | --http) [--config-dir <dir>] [--recursive] [--data-dir DIR]"
 }
 
 func (v *mcpVerb) SetFlags(fs *flag.FlagSet) {
@@ -386,6 +442,7 @@ func (v *mcpVerb) SetFlags(fs *flag.FlagSet) {
 	fs.BoolVar(&v.stdio, "stdio", false, "speak MCP over stdin/stdout (for agent hosts to spawn)")
 	fs.BoolVar(&v.httpMode, "http", false, "serve MCP over HTTP (Streamable HTTP) together with the admin surface")
 	fs.StringVar(&v.configDir, "config-dir", "", "directory of pipeline YAML files to deploy at startup")
+	fs.BoolVar(&v.recursive, "recursive", false, "with --config-dir, also scan subdirectories")
 	fs.StringVar(&v.runtime, "runtime", "", "Runtime configuration file (default: ./eventboat.yaml)")
 	fs.StringVar(&v.dataDir, "data-dir", "", "override storage.data_dir")
 	fs.BoolVar(&v.ephemeral, "ephemeral", false, "override storage.ephemeral (in-memory stores)")

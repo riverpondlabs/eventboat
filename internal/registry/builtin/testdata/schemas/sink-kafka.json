@@ -1,4 +1,12 @@
 {
+  "examples": [
+    {
+      "brokers": [
+        "localhost:9092"
+      ],
+      "topic": "events"
+    }
+  ],
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "type": "object",
   "required": ["brokers", "topic"],

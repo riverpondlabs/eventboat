@@ -44,7 +44,7 @@ agents that write your pipelines.
   executes it against a sample message (scripts included); `replay`
   reinjects dead letters, spool windows or failed job runs — with a
   `--dry-run` that tells you what *would* happen first.
-- **Agent-native operations.** An MCP server (stdio + HTTP, 14 tools), an
+- **Agent-native operations.** An MCP server (stdio + HTTP, 16 tools), an
   Admin REST API with SSE and a read-only console, an LSP for editors, and
   `--json` on every command — all thin shells over one ops service, so
   agents, editors and humans see identical truth.
@@ -125,16 +125,27 @@ and inspect.
 **Agent & editor surface**
 
 - **MCP:** `eventboat mcp --stdio` (agent hosts spawn this) or `--http`
-  — 14 tools: catalog, verify, test, explain, deploy, status, jobs, trigger,
-  tail, dlq_query, dlq_replay, drain, pause, resume.
+  — 16 tools: catalog, verify, test, explain, deploy, status, jobs, trigger,
+  tail, dlq_query, dlq_replay, drain, pause, resume, remove, rollback.
 - **Admin REST + SSE + read-only console** on the daemon's admin listener
   (default `127.0.0.1:7788`); bearer-token auth, and non-loopback binds
   refuse to start without a token.
 - **LSP:** `eventboat lsp` — diagnostics from the real verify pipeline,
   completion over the plugin catalog and schemas, hover docs. Minimal VS
   Code launcher in [examples/editors/vscode](examples/editors/vscode).
-- **Schema export:** `eventboat plugin schema --all --dir schemas/` — an
-  offline JSON Schema bundle of every plugin for IDEs and agents.
+- **Schema export:** `eventboat schema --with-plugins` prints the whole
+  pipeline document schema (plugin fields in `$defs`); `eventboat plugin
+  schema --all --dir schemas/` exports the per-plugin bundle. Both are
+  generated from the same registry schemas, for editors and agents.
+- **Base + overlays:** `eventboat config merge base.yaml overlays/prod.yaml`
+  combines one environment-neutral pipeline with ordered overlays (map deep
+  merge, list replacement, `<<remove>>`); `verify`, `run` and `explain` accept
+  a repeatable `--overlay`. Diagnostics point at the base or overlay file
+  that introduced the field.
+- **Effective view + recipes:** `eventboat config show --effective` prints the
+  resolved document with framework defaults (and redacts credentials by
+  default); `eventboat init --recipe file-victorialogs --name collector`
+  renders a starter and verifies it before writing.
 
 **Extension ladder**
 
@@ -265,6 +276,12 @@ eventboat jobs show <run-id> --config examples/job-sync/pipeline.yaml
 eventboat mcp --stdio          # MCP over stdio — point your agent host here
 eventboat mcp --http           # MCP + Admin REST + SSE + read-only UI
 eventboat lsp                  # language server over stdio
+eventboat schema --with-plugins # whole-document JSON Schema (editors/agents)
+eventboat config merge base.yaml overlays/prod.yaml --out prod.yaml  # base + overlay
+eventboat config show --config pipeline.yaml --effective             # resolved defaults
+eventboat config migrate pipeline.yaml --write                       # CRON_TZ= -> run.timezone
+eventboat init --recipe file-victorialogs --name collector           # verified starter
+eventboat verify --config base.yaml --overlay overlays/prod.yaml    # same merge, no file
 eventboat plugin catalog       # everything registered, with versions
 eventboat plugin schema --all --dir schemas/
 ```
@@ -329,7 +346,7 @@ mount points; a ready Deployment manifest is in
 ```
 eventboat.go           RunCLI — library entry point for custom builds
 cmd/eventboat/         the shipped binary (thin main over internal/cli)
-internal/cli/          CLI verbs: verify / test / run / trigger / jobs / explain / replay / repl / lsp / plugin / mcp
+internal/cli/          CLI verbs: verify / test / run / trigger / jobs / explain / replay / repl / lsp / schema / config / init / plugin / mcp
 internal/config/      typed config, strict loader, ${...} substitution, codecs: declarations
 internal/ir/          static IR: DAG, compiled CEL/Starlark/CESQL, topology, lint
 internal/lang/        celhost / cesqlhost / starhost (the language sandboxes)

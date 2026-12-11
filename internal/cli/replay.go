@@ -32,6 +32,8 @@ import (
 func cmdExplain(args []string, jsonOut bool) int {
 	fs := flag.NewFlagSet("explain", flag.ContinueOnError)
 	configPath := fs.String("config", "", "pipeline configuration file")
+	var overlays stringList
+	fs.Var(&overlays, "overlay", "base+overlay merge: apply an overlay file after --config (repeatable, in order)")
 	message := fs.String("message", "", "sample message JSON file (message-level evaluation)")
 	entry := fs.String("at", "", "entry node for the sample message (default: first source)")
 	topology := fs.Bool("topology", false, "render the DAG (mermaid + ASCII) instead of a trace")
@@ -48,7 +50,7 @@ func cmdExplain(args []string, jsonOut bool) int {
 		fmt.Fprintf(os.Stderr, "explain: %v\n", err)
 		return 2
 	}
-	res := verify.File(*configPath, reg, verify.Options{ForExplain: true})
+	res := verify.OverlayFile(*configPath, overlays, reg, verify.Options{ForExplain: true})
 	if res.Pipeline == nil {
 		printDiagsStderr(res.Diagnostics)
 		return 1
@@ -150,7 +152,7 @@ func cmdReplay(args []string, jsonOut bool) int {
 
 	owner := newStoreOwner(runtimecfg.Storage{DataDir: *dataDir, Ephemeral: *ephemeral})
 	defer func() { _ = owner.Close() }()
-	st, err := owner.Open(pip.Config.Name)
+	st, err := owner.Open(pip.Config.Key())
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "replay: open store: %v\n", err)
 		return 2
@@ -246,7 +248,7 @@ func cmdReplay(args []string, jsonOut bool) int {
 	// Live replay: run the engine with REAL sinks, inject, wait for commit.
 	// A replay engine is a writer: take the cross-process store lease, or
 	// refuse while a daemon owns the pipeline (candidate 08).
-	lease, err := acquireRunLease(owner, "replay", pip.Config.Name)
+	lease, err := acquireRunLease(owner, "replay", pip.Config.Key())
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		return 1

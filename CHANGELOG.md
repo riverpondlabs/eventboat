@@ -12,6 +12,183 @@ hygiene findings.
 
 ### Added
 
+- **Class-based delivery retries**: edge `delivery` gains `retry_on`, a list
+  of sink failure classes (`timeout`, `connection`, `rate_limited`,
+  `unavailable`, `rejected`, `other`). A failure whose class is not listed
+  dead-letters immediately instead of resending the same payload; omitting
+  the field retries every class, as before. The builtin HTTP sink and the
+  VictoriaLogs sink classify status codes (408/429/5xx/other 4xx) and
+  transport errors (deadline vs connection); VictoriaLogs' own payload
+  validation is `rejected`. Third-party plugins report `other`. A mixed sink
+  batch retries the union of its edges' classes (one edge without `retry_on`
+  keeps retry-all), and `explain` prints `retry_on` per edge and the batch
+  rule.
+- **Pipeline namespaces**: `metadata.namespace` (optional, same character
+  rules as `metadata.name`) qualifies the deployment identity as
+  `namespace/name`. The qualified key names the deployed file
+  (`<data-dir>/pipelines/team-a@orders.yaml`), the store database
+  (`stores/team-a@orders.db`) and the lease, and is the handle on the status
+  snapshot (`pipeline`, plus a `namespace` field), every pipeline-scoped admin
+  route (`POST /admin/pause/team-a/orders`), the MCP tools, `config diff
+  --deployed` and `run --config-dir` reload/prune. Two documents may share
+  `metadata.name` in different namespaces; they are independent pipelines.
+  Bare-name documents keep their historical key, file and store unchanged, so
+  adopting a namespace is opt-in (and starts a fresh store, since it is a new
+  identity). `cfg_namespace_invalid` reports bad values.
+- **Batch deploys (one release, all-or-nothing verification)**: `deploy`
+  accepts `configs` — a `configs` array on `POST /admin/deploy` or the MCP
+  `deploy` tool's `configs` field — and verifies every document (and the
+  execution policy, and duplicate names) before anything is written, so one
+  invalid document rejects the whole set with all diagnostics. Documents then
+  deploy in order; a failure midway restores the pipelines already replaced
+  to their pre-batch bytes and removes ones the set created, reporting any
+  restore that itself fails. `dry_run` on a batch returns the per-document
+  diffs under `pipelines` and writes nothing. Single-document `config`
+  deploys are unchanged; `config` and `configs` are mutually exclusive.
+- **Reload failures in status**: a SIGHUP reload that rejects a file for an
+  already-deployed pipeline leaves the old version running and records
+  `last_reload_error` / `last_reload_at` in that pipeline's
+  `/admin/status.json` entry (attributed only when the document names a
+  pipeline; nameless docs stay on stderr). It is distinct from instance
+  `status`/`error`, and any successful write — deploy, rollback, remove, or a
+  reload that finds the file matching the deployed bytes — clears it.
+- **Recursive config directories**: `run --config-dir DIR --recursive` and
+  `mcp --config-dir DIR --recursive` scan subdirectories (hidden
+  directories are skipped), covering per-team layouts without merging files
+  into one flat directory. Pipelines remain keyed by `metadata.name`, so
+  names must stay unique across subdirectories. The default stays
+  top-level-only, and SIGHUP reload uses the same scan.
+- **Bounded, jittered delivery backoff**: edge `delivery` gains
+  `max_interval_ms` (cap on the computed delay; 0 keeps the engine's 30s
+  ceiling) and `jitter: full` (uniform in `[0, computed]`, so retrying
+  clients do not synchronize). A mixed sink batch takes the highest cap and
+  jitter if any inbound edge requests it; disagreeing backoff kinds fall
+  back to `exponential` (the historical rule). `explain` prints the resolved
+  cap/jitter per edge.
+- **Deploy dry runs with a semantic diff**: `ops.DryRunDeploy`,
+  `POST /admin/deploy` with `"dry_run": true` and the MCP `deploy` tool's
+  `dry_run` verify and apply the execution policy, then report what would
+  change: nodes added/removed/changed, edges, `metadata.labels` and
+  constant keys, and pipeline-level areas (`run`, limits, telemetry, ...).
+  Nothing is written or restarted, and the diff never echoes config values
+  (a plugin block may contain substituted credentials). The same comparison
+  is available offline: `eventboat config diff BEFORE AFTER`, or
+  `config diff SOURCE --deployed NAME --data-dir DIR` against the daemon's
+  deployed copy.
+- **Examples in plugin schemas**: config structs accept an
+  `examples=a|b` schema tag on scalar fields, and registrations accept
+  `registry.WithExample(config)` for a minimal block. Registration validates
+  every example against the plugin's own schema and embeds it as the
+  schema's root `examples`; the catalog (`plugin catalog --json`,
+  `/admin/catalog.json`, MCP) exposes the same list, and the generated
+  plugin reference renders the block as copyable YAML. An invalid example
+  fails registration rather than documenting a config that cannot load.
+- **Plugin summaries and a generated reference page**: registrations accept
+  optional `registry.WithDescription("...")` metadata (forwarded by the
+  public `plugin.Register*` wrappers); the builtins all carry one. The
+  summary rides `plugin catalog` (text and `--json`), the Admin/MCP catalog
+  and `eventboat plugin docs [--out FILE]`, which renders a Markdown
+  reference from the live catalog plus each plugin's JSON Schema (types,
+  required fields, defaults, descriptions). The committed
+  `docs/plugin-reference.md` is that output, pinned by a golden test.
+- **Pipeline labels and label-selected status**: `metadata.labels` is a flat
+  `string → string` map for operational identity (`env`, `team`,
+  `app.kubernetes.io/name`), validated as selector-safe at load time and
+  carried on every `PipelineStatus`. `GET /admin/status.json?labelSelector=`
+  and the MCP `status` tool filter by comma-separated `key=value`,
+  `key!=value`, `key` (exists) and `!key` (does not exist) terms; a malformed
+  selector is a 400/tool error rather than an empty result. Labels never
+  affect the deployed file name or store key.
+- **Deprecation and migration for cron timezones**: a `run.schedule` using
+  the legacy `CRON_TZ=`/`TZ=` prefix still runs but now emits a
+  `cfg_deprecated` warning pointing at `run.timezone`. `eventboat config
+  migrate FILE [--write]` rewrites the prefix into the modeled field on the
+  YAML node tree (comments and flow style survive); conflicting or unknown
+  zones are refused rather than guessed.
+- **Runtime execution boundary for process plugins**: `plugins.allow_exec`
+  (default `true`, preserving existing behavior) and
+  `plugins.allowed_commands` (path.Match globs against `grpc.command[0]`) in
+  the `kind: Runtime` document. Admin/MCP deployments check the policy after
+  verify and before writing the deployed file, so an agent-facing or
+  multi-tenant daemon can reject `grpc:` process plugins while sandboxed
+  Starlark/wasm transforms continue to work. The local `run --config` path
+  stays trusted and is not governed by the runtime boundary.
+- **Deployment identity and explicit removal**: every `PipelineStatus` (and
+  the deploy response/event) now carries `config_hash` (SHA-256 of the
+  submitted YAML bytes, before substitution), `generation` (successful
+  deploys of that name in this process; Resume keeps it) and `deployed_at`.
+  `ops.Remove`, `POST /admin/remove/{pipeline}` and the MCP `remove` tool
+  stop a pipeline, drop it from status and delete its deployed config file,
+  while retaining its store. Each changed deploy saves its predecessor, and
+  `ops.Rollback`, `POST /admin/rollback/{pipeline}` and the MCP `rollback`
+  tool verify and restore it; repeated calls toggle the two versions.
+  SIGHUP reload still deploys changed files only by default; `--prune`
+  makes the directory authoritative and reconciles removals, while one
+  unreadable or unnamed document suppresses pruning for that reload so a
+  transiently incomplete mount cannot undeploy the fleet.
+- **Read-only secret references**: `${secret:env:NAME}` and
+  `${secret:file:/path}` resolve credentials during the env pass, without a
+  command form or defaults. Relative file paths resolve against the config
+  base directory and one trailing newline is stripped; values stay strings
+  even when numeric; `$$` escapes a reference. `cfg_secret_syntax`,
+  `cfg_secret_unset` and `cfg_secret_read` report failures without including
+  the value. `config show` masks every secret-derived value (including one
+  embedded in a URL), even under a non-credential key; `--no-redact` opts
+  out.
+- **Diagnostic JSON Pointer paths and `run.timezone`**: every diagnostic that
+  is anchored to a YAML key now carries `path` (RFC 6901, e.g.
+  `/sinks/out/batch/size`) in `--json` and the shared struct, filled from the
+  loader's key index in one place rather than by each constructor. Overlay
+  diagnostics point at the overlay's path too. Job pipelines may set
+  `run.timezone` to an IANA zone for `run.schedule`; verify and the jobs
+  scheduler share `internal/schedule.Parse`, an unknown zone is
+  `cfg_run_timezone`, and setting both the field and a `CRON_TZ=`/`TZ=` prefix
+  is rejected. Leaving it unset preserves the historical local/prefix
+  behavior.
+- **Effective config view and `eventboat init` recipes**: `eventboat config
+  show` prints the merged, substituted document; `--effective` adds the
+  framework defaults the loader materialized (source decoder, sink encoder,
+  transform workers, batch size, edge defaults and each edge's resolved
+  delivery/required/buffer), normalizing list-form `depends_on` to the
+  multi-key form so the output verifies again. Values under keys matching
+  `token|password|secret` are redacted by default; `--no-redact` opts out.
+  Plugin-level defaults stay at the IR boundary and are not materialized.
+  `eventboat init --list` / `--recipe file-victorialogs|kafka-to-file|http-fanin
+  --name NAME [--out DIR|FILE|-] [--force]` renders embedded starters and runs
+  the real verify composition before writing, so a failing recipe never
+  reaches disk.
+- **Base + overlay configuration and `eventboat config merge`**: one
+  environment-neutral pipeline can now be combined with ordered overlays
+  instead of copied per environment. `internal/overlay` merges YAML node
+  trees — maps deeply, scalars by replacement, lists wholesale, and the
+  literal `<<remove>>` deletes a map key; `null` stays a value. The merge
+  clones its inputs and records every result node's source file and line.
+  `eventboat config merge base.yaml prod.yaml [--out FILE]` prints the
+  semantic document without substitution; `verify`, `run` and `explain` take
+  a repeatable `--overlay`, applied in order, and reject it with
+  `--config-dir`. Loader diagnostics become origin-aware: a bad overlay
+  field points at the overlay file and line while untouched base fields keep
+  theirs, and job pipelines reload the same merged document for each run.
+  Node-level merging does not preserve YAML comments or layout; edit the
+  base when comments matter. Admin/MCP deployment remains single-document —
+  generate a file with `config merge` first.
+- **Whole-document JSON Schema and `eventboat schema`**: one schema now
+  describes the entire pipeline document, generated from the same
+  `internal/schema` vocabulary and registry plugin schemas that verify uses.
+  `eventboat schema` prints a self-contained skeleton (plugin names known,
+  blocks unvalidated); `--with-plugins` embeds every registered plugin schema
+  in `$defs` and points node properties at it, and `--out FILE` writes the
+  result. The committed golden is `schemas/pipeline.schema.json`; a test
+  regenerates it byte-for-byte and compiles + validates every
+  `examples/*/pipeline.yaml`. The schema rejects unknown top-level keys,
+  multiple/unknown plugin keys at a node and malformed `depends_on` shapes;
+  a `grpc:` node's statically unknown plugin key is the one deliberate
+  relaxation (verify still enforces exactly one). Framework numeric/boolean
+  fields accept `${...}` strings because substitution runs before the loader,
+  so the schema validates authored YAML rather than the resolved document.
+  The LSP builds the same tree at startup and now completes and hovers nested
+  fields (`batch.size`, `delivery.retries`, `run.mode`, `when.lang`, ...),
+  falling back to the flat plugin projection when a path is ambiguous.
 - **`run.mode: batch` — pipelines that run to completion** (spec v1.24):
   a continuous-shaped pipeline whose sources terminate (a `file` source with
   the new `on_eof: stop`) makes `eventboat run` exit BY ITSELF once the
@@ -261,9 +438,31 @@ hygiene findings.
   `replace` directives, the proto `go_package` and its regenerated stubs, and
   the install/import snippets and source links in the docs follow. The public
   Go API is unchanged; only the import path moves.
+- **Constants keep their YAML type, and environment references gained
+  defaults**: a scalar that is exactly one `${constants.x}` now expands to the
+  constant's int/bool/list/map value instead of its string form, so numeric
+  constants work in typed fields (`batch.size`, `workers`, ...). Embedded
+  references still interpolate, but only scalars — a list/map/null embedded in
+  text is now `cfg_constant_embed_type` instead of Go-syntax garbage.
+  `${VAR:-default}` uses a fallback when the variable is unset; `${?VAR}` is
+  unchanged; `?` combined with `:-` is `cfg_env_syntax`, and `:-` on a scoped
+  reference is `cfg_default_scope`. `$$` is now a literal `$`, so
+  `$${NOT_SET}` survives both passes as `${NOT_SET}` and `$${constants.x}` is
+  never substituted. The `$$` change is deliberate: previously
+  `$${VAR}` substituted `VAR` and left a leading `$`.
+- **A `depends_on` mapping may declare several upstreams**: keys are sorted
+  for deterministic IR/explain output (the YAML decoder has already lost
+  source order), `null`/`{}` mean no attributes, and the list form keeps
+  document order with single-key elements. `edge_defaults` and per-edge
+  attribute rules are unchanged.
 
 ### Fixed
 
+- **Test-suite path containment is cross-platform**: `resolveUnder` now treats
+  `\` as a separator for the escape check, so a `..\..\escape.yaml` suite
+  reference is rejected on POSIX too (it was only a plain filename byte there,
+  which slipped past `filepath.Rel`); the same spelling was already rejected
+  on Windows.
 - **The checkpoint could cross a durable-but-undelivered row** (adversarial
   review of the log-collection plan, red team B): `advanceLocked` treated a
   missing outstanding entry as committed, so a spool seq that was appended but

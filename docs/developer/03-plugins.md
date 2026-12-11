@@ -11,7 +11,10 @@ carries a JSON Schema; configuration blocks are validated strictly against it
 (unknown fields are errors), which is the mechanism that keeps agents from
 inventing plugins or fields that do not exist (redesign-v3.md §5.6). The
 registry is a leaf package: it imports nothing internal, so any Go program —
-including your own build of eventboat — can register plugins into it.
+including your own build of eventboat — can register plugins into it. Those
+same schemas are embedded in the whole-document pipeline schema by
+`eventboat schema --with-plugins` (see
+[Configuration & diagnostics](04-config-pipeline.md#whole-document-json-schema)).
 
 ## The four kinds
 
@@ -24,7 +27,16 @@ including your own build of eventboat — can register plugins into it.
 
 Registration also pins an integer **ABI version** (builtins are version 1)
 and optional capabilities (e.g. `"pull"` for sources, `"explain-safe"` for
-transforms).
+transforms). An optional `registry.WithDescription("...")` (forwarded by the
+public `plugin.Register*` wrappers) attaches the one-line summary that
+`eventboat plugin catalog`, the Admin/MCP catalog and the generated
+[plugin reference](../plugin-reference.md) show; a plugin without one still
+works and simply has no summary. `registry.WithExample(config)` does the
+same for a minimal config block: registration validates it against the
+plugin's schema (an invalid example is a registration error, so the catalog
+can never advertise a config that will not load), embeds it as the schema's
+root `examples`, and the reference page renders it as a copyable YAML block.
+Field-level samples use the struct tag `schema:"examples=a|b"`.
 
 ### Plugin-name-as-key
 
@@ -109,6 +121,21 @@ source text itself (`script: |` — the block value is a string). A null
 config (`registry.NewTransform` does not normalize nil to an empty object for
 transforms). The factory also receives `dir` — the pipeline file's directory
 — so configs carrying file paths (wasm `module:`) resolve against it.
+
+## Catalog and the generated reference
+
+`eventboat plugin catalog` prints every registered plugin with its kind,
+ABI version, one-line summary and capabilities (`--json` emits the same data
+the Admin `/admin/catalog.json` and MCP catalog serve). `eventboat plugin
+docs` renders the human reference page from that catalog plus each plugin's
+JSON Schema — a flattened config table with types, required fields, defaults
+and descriptions. The committed
+[`docs/plugin-reference.md`](../plugin-reference.md) is exactly that output;
+regenerate it after changing a description or schema:
+
+```bash
+go test ./internal/cli -update-plugin-docs
+```
 
 ## Lifecycle contracts per kind
 

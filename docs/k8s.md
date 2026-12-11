@@ -24,9 +24,26 @@ ready manifest. The essentials:
   either POST the new config to `/admin/deploy` (it verifies first and
   refuses invalid configs — the no-bypass rule), send **SIGHUP** (the daemon
   re-scans the directory and deploys the new or changed files; a file whose
-  bytes match the deployed copy is skipped, and removals need a restart), or
-  restart the pod (`kubectl rollout restart`); sources resume from committed
-  watermarks, so the gap is covered at-least-once.
+  bytes match the deployed copy is skipped). `--recursive` also scans
+  subdirectories (hidden directories such as `.git` are skipped) for
+  per-team layouts; pipelines are keyed by `metadata.name`, or by
+  `metadata.namespace/metadata.name` when a document sets a namespace, so
+  teams can either keep names unique globally or scope the same name with a
+  namespace (each namespace gets its own deployed file and store). A file that fails verification does not
+  touch the running instance — it appears as `last_reload_error` (with
+  `last_reload_at`) in that pipeline's status, so `kubectl exec ... curl
+  /admin/status.json` explains a rollout that did not take effect. A changed
+  deploy keeps the previous document, so
+  `POST /admin/rollback/{pipeline}` (or MCP `rollback`) verifies and restores
+  it if a rollout is bad. When a release changes several pipelines at once,
+  POST `{"configs": [...]}` to `/admin/deploy`: the whole set verifies before
+  any starts, and a failure midway restores the ones already applied. SIGHUP does not
+  prune by default, so either start the daemon with `--prune` (the mounted
+  directory becomes authoritative) or undeploy a removed pipeline explicitly
+  with `POST /admin/remove/{pipeline}` (or the MCP `remove` tool), which also
+  deletes the deployed and rollback copies while retaining the pipeline's
+  store; otherwise restart the pod (`kubectl rollout restart`). Sources
+  resume from committed watermarks, so the gap is covered at-least-once.
 - **State.** `emptyDir` disappears with the pod — fine for at-least-once
   sources with committed offsets (Kafka groups), but attach a
   PersistentVolumeClaim when the spool/dead-letter history must survive
@@ -41,7 +58,11 @@ ready manifest. The essentials:
   needs `Authorization: Bearer <token>`, except the token-exempt `/live`
   and `/ready` probes. Non-loopback listens (the usual in-cluster shape)
   **refuse to start without a token**; keep the token out of the ConfigMap
-  (an env var from a Secret fits the resolution order).
+  (an env var from a Secret fits the resolution order). Pipeline YAML is
+  code-shaped (a `grpc:` node launches a process), so set
+  `plugins.allow_exec: false` in the Runtime config when agents or other
+  tenants can reach the write surface; add `plugins.allowed_commands` only
+  if process plugins are actually needed.
 
 ## Why no Operator (recorded trim, M4 review R14)
 

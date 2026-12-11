@@ -24,6 +24,9 @@ func cmdRun(args []string, jsonOut bool) int {
 	fs := flag.NewFlagSet("run", flag.ContinueOnError)
 	configPath := fs.String("config", "", "pipeline configuration file")
 	configDir := fs.String("config-dir", "", "directory of pipeline YAML files (multi-pipeline daemon with admin surface)")
+	_ = fs.Bool("recursive", false, "with --config-dir, also scan subdirectories")
+	var overlays stringList
+	fs.Var(&overlays, "overlay", "base+overlay merge: apply an overlay file after --config (repeatable, in order; not with --config-dir)")
 	runtimeFile := fs.String("runtime", "", "Runtime configuration file (telemetry endpoints; default: ./eventboat.yaml)")
 	dataDir := fs.String("data-dir", "data", "SQLite storage directory (deployment-level concern, POC flag)")
 	ephemeral := fs.Bool("ephemeral", false, "in-memory store: nothing persists across restarts")
@@ -32,6 +35,10 @@ func cmdRun(args []string, jsonOut bool) int {
 		return 2
 	}
 	if *configDir != "" {
+		if len(overlays) > 0 {
+			fmt.Fprintln(os.Stderr, "run: --overlay cannot be combined with --config-dir (overlays apply to a single --config)")
+			return 2
+		}
 		return cmdRunDir(args, jsonOut)
 	}
 	if *configPath == "" {
@@ -45,7 +52,7 @@ func cmdRun(args []string, jsonOut bool) int {
 		return 2
 	}
 
-	res := verify.File(*configPath, reg, verify.Options{})
+	res := verify.OverlayFile(*configPath, overlays, reg, verify.Options{})
 	if res.Pipeline == nil {
 		printDiagsStderr(res.Diagnostics)
 		fmt.Fprintln(os.Stderr, "run: pipeline failed verify (run verify for details)")
@@ -86,13 +93,13 @@ func cmdRun(args []string, jsonOut bool) int {
 	// A one-shot run is an engine writer: hold the cross-process store lease
 	// for its whole life, or refuse when another process (the daemon) owns
 	// the pipeline (candidate 08).
-	lease, err := acquireRunLease(owner, "run", pip.Config.Name)
+	lease, err := acquireRunLease(owner, "run", pip.Config.Key())
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		return 1
 	}
 	defer func() { _ = lease.Release() }()
-	st, err := owner.Open(pip.Config.Name)
+	st, err := owner.Open(pip.Config.Key())
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "run: open store: %v\n", err)
 		return 2
@@ -101,7 +108,7 @@ func cmdRun(args []string, jsonOut bool) int {
 	// Job pipelines run under the jobs manager (scheduler + admission + run
 	// history, §5.8); continuous pipelines run the plain engine.
 	if pip.Config.IsJob() {
-		return runJobPipeline(*configPath, pip, reg, st, rt.Storage, storeDesc(owner, rt.Storage.Ephemeral, pip.Config.Name), jsonOut, observer)
+		return runJobPipeline(*configPath, overlays, pip, reg, st, rt.Storage, storeDesc(owner, rt.Storage.Ephemeral, pip.Config.Key()), jsonOut, observer)
 	}
 
 	engOpts := engine.DefaultOptions().WithLimits(pip.Config.Limits)
@@ -117,7 +124,7 @@ func cmdRun(args []string, jsonOut bool) int {
 	defer cancel()
 
 	if !jsonOut {
-		fmt.Printf("eventboat: running pipeline %q (store: %s)\n", pip.Config.Name, storeDesc(owner, rt.Storage.Ephemeral, pip.Config.Name))
+		fmt.Printf("eventboat: running pipeline %q (store: %s)\n", pip.Config.Key(), storeDesc(owner, rt.Storage.Ephemeral, pip.Config.Key()))
 	}
 	runErr := make(chan error, 1)
 	go func() { runErr <- eng.Run(ctx) }()
@@ -127,7 +134,7 @@ func cmdRun(args []string, jsonOut bool) int {
 		m := &eng.Metrics
 		if jsonOut {
 			b, _ := json.Marshal(map[string]any{
-				"pipeline":          pip.Config.Name,
+				"pipeline":          pip.Config.Key(),
 				"outstanding":       outstanding,
 				"committed_through": committedThrough,
 				"arrived_max":       arrived,
@@ -144,7 +151,7 @@ func cmdRun(args []string, jsonOut bool) int {
 			return
 		}
 		fmt.Printf("eventboat: pipeline %q stopped: committedThrough=%d outstanding=%d arrivedMax=%d in=%d committed=%d deadLettered=%d celErrors=%d noMatch=%d retries=%d\n",
-			pip.Config.Name, committedThrough, outstanding, arrived,
+			pip.Config.Key(), committedThrough, outstanding, arrived,
 			m.MessagesIn.Load(), m.CommittedCount.Load(), m.DeadLettered.Load(),
 			m.CelEvalErrors.Load(), m.NoMatch.Load(), m.Retries.Load())
 	}
@@ -221,8 +228,8 @@ func reportRunFailure(o engine.Outcome) {
 // schedule ticks, then the cron scheduler (§5.8). The store handle comes from
 // the caller's owner (same file as every other entry point); the caller owns
 // its lifetime.
-func runJobPipeline(configPath string, pip *ir.Pipeline, reg *registry.Registry, st store.Store, storage runtimecfg.Storage, storePath string, jsonOut bool, observer *obs.Obs) int {
-	opts := jobs.Options{}
+func runJobPipeline(configPath string, overlays []string, pip *ir.Pipeline, reg *registry.Registry, st store.Store, storage runtimecfg.Storage, storePath string, jsonOut bool, observer *obs.Obs) int {
+	opts := jobs.Options{Load: func() *config.Result { return verify.LoadOverlayFile(configPath, overlays) }}
 	opts.EngineOptions = engine.DefaultOptions().WithLimits(pip.Config.Limits)
 	opts.EngineOptions.Obs = observer
 	opts.EngineOptions.SpoolRetention = storage.SpoolRetention
@@ -244,7 +251,7 @@ func runJobPipeline(configPath string, pip *ir.Pipeline, reg *registry.Registry,
 			schedule = "manual/trigger only"
 		}
 		fmt.Printf("eventboat: job pipeline %q (schedule: %s, overlap: %s, store: %s)\n",
-			pip.Config.Name, schedule, pip.Config.Run.Overlap, storePath)
+			pip.Config.Key(), schedule, pip.Config.Run.Overlap, storePath)
 	}
 	<-ctx.Done()
 	m.Stop()

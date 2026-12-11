@@ -189,3 +189,69 @@ func TestLookupSourceCapabilities(t *testing.T) {
 		t.Error("unknown source found")
 	}
 }
+
+// TestDescriptionRidesCatalog pins registration metadata: a WithDescription
+// option reaches Lookup and Catalog (and therefore Admin/MCP/plugin docs)
+// without changing the config contract.
+func TestDescriptionRidesCatalog(t *testing.T) {
+	r := New()
+	noopSrc := func(map[string]any) (Source, error) { return nil, nil }
+	noopSnk := func(map[string]any) (Sink, error) { return nil, nil }
+	noopTrn := func(any, string) (Transform, error) { return nil, nil }
+	noopCdc := func(map[string]any, string) (Codec, error) { return nil, nil }
+	if err := r.RegisterSource("src", 1, okSchema, nil, noopSrc, WithDescription("  a source summary  ")); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.RegisterSink("snk", 1, okSchema, noopSnk, WithDescription("a sink summary")); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.RegisterTransform("trn", 1, okSchema, nil, noopTrn, WithDescription("a transform summary")); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.RegisterCodec("cdc", 1, okSchema, noopCdc, WithDescription("a codec summary")); err != nil {
+		t.Fatal(err)
+	}
+	// No option: the field stays empty and omits from JSON.
+	if err := r.RegisterSink("bare", 1, okSchema, noopSnk); err != nil {
+		t.Fatal(err)
+	}
+
+	if m, _ := r.LookupSource("src"); m.Description != "a source summary" {
+		t.Errorf("source description = %q", m.Description)
+	}
+	c := r.Catalog()
+	if c.Sources[0].Description != "a source summary" || c.Transforms[0].Description != "a transform summary" ||
+		c.Sinks[0].Name != "bare" || c.Sinks[0].Description != "" ||
+		c.Sinks[1].Description != "a sink summary" || c.Codecs[0].Description != "a codec summary" {
+		t.Errorf("catalog descriptions = %+v", c)
+	}
+}
+
+func TestExamplesValidatedAndCarried(t *testing.T) {
+	r := New()
+	noopSrc := func(map[string]any) (Source, error) { return nil, nil }
+	if err := r.RegisterSource("ex", 1, okSchema, nil, noopSrc,
+		WithExample(map[string]any{"path": "input.jsonl"})); err != nil {
+		t.Fatal(err)
+	}
+	m, ok := r.LookupSource("ex")
+	if !ok || len(m.Examples) != 1 {
+		t.Fatalf("lookup = %+v, %v", m, ok)
+	}
+	if !strings.Contains(m.Schema, `"examples"`) {
+		t.Errorf("schema root lost the example: %s", m.Schema)
+	}
+	if c := r.Catalog(); len(c.Sources) != 1 || len(c.Sources[0].Examples) != 1 {
+		t.Errorf("catalog = %+v", c.Sources)
+	}
+
+	// An example the schema rejects fails registration instead of shipping
+	// documentation for a config that cannot load.
+	if err := r.RegisterSink("bad", 1, okSchema, func(map[string]any) (Sink, error) { return nil, nil }, WithExample(map[string]any{"nope": true})); err == nil {
+		t.Error("schema-invalid example accepted")
+	}
+	// Non-JSON values cannot ride the catalog.
+	if err := r.RegisterSink("badjson", 1, okSchema, func(map[string]any) (Sink, error) { return nil, nil }, WithExample(map[string]any{"path": make(chan int)})); err == nil {
+		t.Error("non-JSON example accepted")
+	}
+}

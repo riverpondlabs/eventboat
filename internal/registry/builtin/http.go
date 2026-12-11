@@ -9,6 +9,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/riverpondlabs/eventboat/internal/delivery"
 	"github.com/riverpondlabs/eventboat/internal/registry"
 )
 
@@ -21,7 +22,7 @@ type httpServerSourceConfig struct {
 func registerHTTPServerSource(reg *registry.Registry) error {
 	return registry.RegisterSourceT(reg, "http_server", 1, nil, func(c httpServerSourceConfig) (registry.Source, error) {
 		return &httpServerSource{listen: c.Listen, path: c.Path, maxBody: c.MaxBodyByte}, nil
-	})
+	}, registry.WithDescription("Accepts events over HTTP POST and acknowledges acceptance for spooling."), registry.WithExample(map[string]any{"listen": "127.0.0.1:8080"}))
 }
 
 // httpServerSource receives events over HTTP POST. There is no offset to
@@ -95,7 +96,7 @@ func (s *httpServerSource) Commit(ctx context.Context, throughSrcSeq int64) ([]b
 func (s *httpServerSource) Close() error { return nil }
 
 type httpSinkConfig struct {
-	URL       string            `json:"url"`
+	URL       string            `json:"url" schema:"examples=https://example.com/ingest,desc=target URL; must be absolute"`
 	TimeoutMS int               `json:"timeout_ms" schema:"min=1,default=10000"`
 	Headers   map[string]string `json:"headers" schema:"optional"`
 }
@@ -114,7 +115,7 @@ func registerHTTPSink(reg *registry.Registry) error {
 			client:  &http.Client{Timeout: time.Duration(c.TimeoutMS) * time.Millisecond},
 			headers: headers,
 		}, nil
-	})
+	}, registry.WithDescription("POSTs engine-encoded messages to an HTTP endpoint with batching."), registry.WithExample(map[string]any{"url": "https://example.com/ingest"}))
 }
 
 // httpSink POSTs each message separately (per delivery policy retries are
@@ -131,7 +132,7 @@ func (s *httpSink) Write(ctx context.Context, msgs []registry.Message) error {
 		body := encodedBytes(m)
 		req, err := http.NewRequestWithContext(ctx, http.MethodPost, s.url, strings.NewReader(string(body)))
 		if err != nil {
-			return fmt.Errorf("http sink: %w", err)
+			return delivery.Classify(fmt.Errorf("http sink: %w", err), delivery.Rejected)
 		}
 		req.Header.Set("Content-Type", "application/json")
 		req.Header.Set("X-Eventboat-Message-Id", m.ID)
@@ -140,12 +141,12 @@ func (s *httpSink) Write(ctx context.Context, msgs []registry.Message) error {
 		}
 		resp, err := s.client.Do(req)
 		if err != nil {
-			return fmt.Errorf("http sink: %w", err)
+			return delivery.Classify(fmt.Errorf("http sink: %w", err), delivery.KindForTransport(err))
 		}
 		io.Copy(io.Discard, resp.Body) //nolint:errcheck
 		resp.Body.Close()              //nolint:errcheck
 		if resp.StatusCode >= 300 {
-			return &statusError{code: resp.StatusCode}
+			return delivery.Classify(&statusError{code: resp.StatusCode}, delivery.KindForStatus(resp.StatusCode))
 		}
 	}
 	return nil

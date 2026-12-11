@@ -1,4 +1,4 @@
-usage: eventboat [--json] plugin catalog | eventboat [--json] plugin schema <name> | eventboat plugin schema --all --dir schemas/
+usage: eventboat [--json] plugin catalog | eventboat [--json] plugin schema <name> | eventboat plugin schema --all --dir schemas/ | eventboat plugin docs [--out FILE]
 
 flags:
   -json

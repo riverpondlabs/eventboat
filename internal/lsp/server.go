@@ -20,7 +20,8 @@ import (
 // Server is the Eventboat language server. One instance serves one stdio
 // connection; documents live in an in-memory map keyed by URI.
 type Server struct {
-	reg *registry.Registry
+	reg       *registry.Registry
+	docSchema map[string]any
 
 	mu   sync.Mutex
 	docs map[string]string // uri -> current text
@@ -36,9 +37,14 @@ func NewServer() (*Server, error) {
 	if err := builtin.RegisterAll(reg); err != nil {
 		return nil, err
 	}
+	docSchema, err := buildDocumentSchema(reg)
+	if err != nil {
+		return nil, err
+	}
 	return &Server{
-		reg:  reg,
-		docs: map[string]string{},
+		reg:       reg,
+		docSchema: docSchema,
+		docs:      map[string]string{},
 	}, nil
 }
 

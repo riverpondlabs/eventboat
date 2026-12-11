@@ -15,7 +15,7 @@ type jsonCodecConfig struct {
 func registerJSONCodec(reg *registry.Registry) error {
 	return registry.RegisterCodecT(reg, "json", 1, func(c jsonCodecConfig, _ string) (registry.Codec, error) {
 		return &jsonCodec{pretty: c.Pretty}, nil
-	})
+	}, registry.WithDescription("JSON decoder and encoder; pretty output when requested."), registry.WithExample(map[string]any{"pretty": true}))
 }
 
 // jsonCodec decodes raw bytes into a generic Go value (map/slice/scalars) and
@@ -63,7 +63,7 @@ type rawCodecConfig struct{}
 func registerRawCodec(reg *registry.Registry) error {
 	return registry.RegisterCodecT(reg, "raw", 1, func(c rawCodecConfig, _ string) (registry.Codec, error) {
 		return &rawCodec{}, nil
-	})
+	}, registry.WithDescription("Pass-through codec: bytes enter and leave unchanged."), registry.WithExample(map[string]any{}))
 }
 
 // rawCodec treats the payload as an opaque string: no decoding, no encoding.

@@ -9,10 +9,12 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"time"
 
 	"gopkg.in/yaml.v3"
 
 	"github.com/riverpondlabs/eventboat/internal/fsname"
+	"github.com/riverpondlabs/eventboat/internal/overlay"
 	"github.com/riverpondlabs/eventboat/internal/schema"
 )
 
@@ -22,7 +24,10 @@ type Result struct {
 	Diagnostics Diagnostics
 }
 
-var envPattern = regexp.MustCompile(`\$\{(\??)([A-Za-z_][A-Za-z0-9_.]*)\}`)
+// parameterPattern finds ${parameters.x} tokens at runtime. Load-time
+// substitution uses the scanner in substitute.go (it also handles `:-`
+// defaults and `$$` escapes).
+var parameterPattern = regexp.MustCompile(`\$\{(\??)([A-Za-z_][A-Za-z0-9_.]*)\}`)
 
 // namePattern is the metadata.name contract. The name flows into file paths
 // (<data-dir>/pipelines/<name>.yaml) and the store owner's per-pipeline
@@ -37,6 +42,12 @@ var namePattern = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9._-]*$`)
 
 const maxNameLen = 64
 
+// ValidName exposes the metadata.name contract to callers that render a
+// pipeline before the loader sees it (init recipes): the same rules apply, so
+// a generated document can never smuggle a path separator or reserved name
+// past the CLI.
+func ValidName(name string) bool { return validName(name) }
+
 // validName reports whether a pipeline name satisfies namePattern. The
 // reserved-device-name rule is shared with the store owner through the leaf
 // package internal/fsname: one list, two callers.
@@ -44,6 +55,48 @@ func validName(name string) bool {
 	return len(name) <= maxNameLen && !strings.Contains(name, "..") &&
 		namePattern.MatchString(name) && !fsname.WindowsReservedName(name)
 }
+
+const maxLabelLen = 63
+
+// validLabelKey keeps labels usable in the status selector without an escape
+// syntax: alphanumerics plus . _ - /, at most 63 bytes, non-empty. Values may
+// be empty (a common "key present, no payload" convention) and use the same
+// character class without "/".
+func validLabelKey(key string) bool {
+	if key == "" || len(key) > maxLabelLen {
+		return false
+	}
+	for i := 0; i < len(key); i++ {
+		c := key[i]
+		if (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') ||
+			c == '.' || c == '_' || c == '-' || c == '/' {
+			continue
+		}
+		return false
+	}
+	return true
+}
+
+func validLabelValue(value string) bool {
+	if len(value) > maxLabelLen {
+		return false
+	}
+	for i := 0; i < len(value); i++ {
+		c := value[i]
+		if (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') ||
+			c == '.' || c == '_' || c == '-' {
+			continue
+		}
+		return false
+	}
+	return true
+}
+
+// ValidLabelKey/ValidLabelValue expose the metadata.labels contract to the
+// status selector: one character class, no second parser with different
+// rules.
+func ValidLabelKey(key string) bool     { return validLabelKey(key) }
+func ValidLabelValue(value string) bool { return validLabelValue(value) }
 
 // LoadFile reads and parses a pipeline configuration file. Relative paths in
 // the config resolve against the file's directory.
@@ -70,17 +123,47 @@ func LoadBytes(file string, data []byte) *Result {
 // relative paths resolve against the process CWD. It is the only content
 // entry; LoadFile and LoadBytes derive the base directory and delegate.
 func LoadBytesIn(file, baseDir string, data []byte) *Result {
-	res := &Result{}
-
 	var doc yaml.Node
 	if err := yaml.Unmarshal(data, &doc); err != nil {
-		res.Diagnostics = append(res.Diagnostics, Diagnostic{
+		return &Result{Diagnostics: Diagnostics{{
 			Severity: "error", Code: "yaml_parse", File: file, Line: 0,
 			Message: err.Error(), Hint: "fix the YAML syntax",
-		})
-		return res
+		}}}
 	}
-	root := unwrapDocument(&doc)
+	res := loadRoot(file, baseDir, unwrapDocument(&doc), nil)
+	if res.Pipeline != nil {
+		res.Pipeline.FillDiagnosticPaths(res.Diagnostics)
+	}
+	return res
+}
+
+// LoadMerged loads an already-merged overlay document. file is the base
+// file's name (relative plugin paths resolve against baseDir); origins and
+// warnings come from overlay.Merge so diagnostics can point at the file that
+// introduced a node.
+func LoadMerged(doc *overlay.Document, file, baseDir string) *Result {
+	if doc == nil {
+		return &Result{Diagnostics: Diagnostics{{
+			Severity: "error", Code: "empty_config", File: file, Line: 1,
+			Message: "configuration is empty", Hint: "a pipeline needs sources, transforms and sinks",
+		}}}
+	}
+	res := loadRoot(file, baseDir, doc.Root, doc.Origins)
+	// Merge warnings are loader diagnostics: same struct, same consumers.
+	for _, w := range doc.Warnings {
+		res.Diagnostics = append(res.Diagnostics, Diagnostic{
+			Severity: "warning", Code: w.Code, File: w.File, Line: w.Line,
+			Message: w.Message, Hint: "rename in the base if the overlay should not own the pipeline identity",
+		})
+	}
+	if res.Pipeline != nil {
+		res.Pipeline.FillDiagnosticPaths(res.Diagnostics)
+	}
+	return res
+}
+
+func loadRoot(file, baseDir string, root *yaml.Node, origins map[*yaml.Node]overlay.Origin) *Result {
+	res := &Result{}
 	if root == nil {
 		res.Diagnostics = append(res.Diagnostics, Diagnostic{
 			Severity: "error", Code: "empty_config", File: file, Line: 1,
@@ -97,7 +180,7 @@ func LoadBytesIn(file, baseDir string, data []byte) *Result {
 	}
 
 	// Pass 1: ${VAR}/${?VAR} substitution over the whole tree (values only).
-	subst := &envSubstituter{file: file, diags: &res.Diagnostics}
+	subst := &envSubstituter{file: file, baseDir: baseDir, origins: origins, diags: &res.Diagnostics}
 	subst.walk(root, nil)
 
 	// Pass 2: decode into generic maps.
@@ -134,11 +217,18 @@ func LoadBytesIn(file, baseDir string, data []byte) *Result {
 		}
 		raw[key] = cs.substitute(val)
 	}
+	// Escaped `$$` survived both passes as a sentinel (so an escaped
+	// ${constants.x} is never substituted); restore the literal dollar before
+	// structural parsing.
+	raw = restoreEscapedDollar(raw).(map[string]any)
 
-	lines := collectLines(root)
+	lines := collectLines(root, origins, file)
 
 	// Pass 4: structural validation with whitelists.
 	p := &Pipeline{
+		raw:           cloneValue(raw).(map[string]any),
+		secrets:       subst.secrets,
+		pathAt:        lines.paths,
 		File:          file,
 		BaseDir:       baseDir,
 		Constants:     constants,
@@ -158,7 +248,7 @@ func LoadBytesIn(file, baseDir string, data []byte) *Result {
 		key := kv.key
 		if !allowedTop[key] {
 			res.Diagnostics = append(res.Diagnostics, Diagnostic{
-				Severity: "error", Code: "cfg_unknown_top_section", File: file, Line: kv.line,
+				Severity: "error", Code: "cfg_unknown_top_section", File: lines.file(key), Line: lines.line(key),
 				Message: fmt.Sprintf("unknown top-level key %q", key),
 				Hint:    "supported top-level keys: " + strings.Join(schema.TopLevelKeys, ", "),
 			})
@@ -167,13 +257,13 @@ func LoadBytesIn(file, baseDir string, data []byte) *Result {
 
 	if v, ok := raw["apiVersion"].(string); !ok || v != "eventboat/v1" {
 		res.Diagnostics = append(res.Diagnostics, Diagnostic{
-			Severity: "error", Code: "cfg_api_version", File: file, Line: lines.line("apiVersion"),
+			Severity: "error", Code: "cfg_api_version", File: lines.file("apiVersion"), Line: lines.line("apiVersion"),
 			Message: fmt.Sprintf("apiVersion must be %q", "eventboat/v1"), Hint: "set apiVersion: eventboat/v1",
 		})
 	}
 	if v, ok := raw["kind"].(string); !ok || v != "Pipeline" {
 		res.Diagnostics = append(res.Diagnostics, Diagnostic{
-			Severity: "error", Code: "cfg_kind", File: file, Line: lines.line("kind"),
+			Severity: "error", Code: "cfg_kind", File: lines.file("kind"), Line: lines.line("kind"),
 			Message: fmt.Sprintf("kind must be %q", "Pipeline"), Hint: "set kind: Pipeline",
 		})
 	}
@@ -184,7 +274,7 @@ func LoadBytesIn(file, baseDir string, data []byte) *Result {
 		meta, ok := metaRaw.(map[string]any)
 		if !ok {
 			res.Diagnostics = append(res.Diagnostics, Diagnostic{
-				Severity: "error", Code: "cfg_metadata_type", File: file, Line: lines.line("metadata"),
+				Severity: "error", Code: "cfg_metadata_type", File: lines.file("metadata"), Line: lines.line("metadata"),
 				Message: "metadata must be a mapping", Hint: "metadata: { name: <pipeline-name> }",
 			})
 			nameReported = true // the type error already names the field
@@ -192,31 +282,95 @@ func LoadBytesIn(file, baseDir string, data []byte) *Result {
 			for k := range meta {
 				if !schema.Has(schema.MetadataFields, k) {
 					res.Diagnostics = append(res.Diagnostics, Diagnostic{
-						Severity: "error", Code: "cfg_unknown_field", File: file, Line: lines.line("metadata", k),
+						Severity: "error", Code: "cfg_unknown_field", File: lines.file("metadata", k), Line: lines.line("metadata", k),
 						Message: fmt.Sprintf("unknown metadata field %q", k),
 						Hint:    "allowed metadata fields: " + strings.Join(schema.MetadataFields, ", "),
 					})
 				}
 			}
+			if ns, ok := meta["namespace"].(string); ok {
+				p.Namespace = strings.TrimSpace(ns)
+				if p.Namespace != "" && !validName(p.Namespace) {
+					res.Diagnostics = append(res.Diagnostics, Diagnostic{
+						Severity: "error", Code: "cfg_namespace_invalid", File: lines.file("metadata", "namespace"), Line: lines.line("metadata", "namespace"),
+						Message: fmt.Sprintf("metadata.namespace %q must be 1-64 characters of [a-zA-Z0-9._-], start with a letter or digit, and contain no \"..\" or Windows reserved device name", p.Namespace),
+						Hint:    "e.g. metadata: { namespace: team-a, name: orders }; the namespace qualifies the deployed file, store and API handle (team-a/orders)",
+					})
+					p.Namespace = ""
+				}
+			} else if raw, present := meta["namespace"]; present && raw != nil {
+				res.Diagnostics = append(res.Diagnostics, Diagnostic{
+					Severity: "error", Code: "cfg_namespace_invalid", File: lines.file("metadata", "namespace"), Line: lines.line("metadata", "namespace"),
+					Message: "metadata.namespace must be a string",
+					Hint:    "omit it for a bare-name pipeline, or set e.g. namespace: team-a",
+				})
+				p.Namespace = ""
+			}
 			if name, ok := meta["name"].(string); ok && strings.TrimSpace(name) != "" {
 				p.Name = name
 			} else if _, present := meta["name"]; present {
 				res.Diagnostics = append(res.Diagnostics, Diagnostic{
-					Severity: "error", Code: "cfg_metadata_name", File: file, Line: lines.line("metadata", "name"),
+					Severity: "error", Code: "cfg_metadata_name", File: lines.file("metadata", "name"), Line: lines.line("metadata", "name"),
 					Message: "metadata.name must be a non-empty string", Hint: "add metadata: { name: <pipeline-name> }",
 				})
 				nameReported = true
+			}
+			if labelsRaw, present := meta["labels"]; present {
+				labelLine := lines.line("metadata", "labels")
+				labels, ok := labelsRaw.(map[string]any)
+				if !ok {
+					res.Diagnostics = append(res.Diagnostics, Diagnostic{
+						Severity: "error", Code: "cfg_metadata_labels", File: lines.file("metadata", "labels"), Line: labelLine,
+						Message: "metadata.labels must be a mapping of string keys to string values",
+						Hint:    "metadata: { name: orders, labels: { env: prod, team: platform } }",
+					})
+				} else {
+					p.Labels = make(map[string]string, len(labels))
+					keys := make([]string, 0, len(labels))
+					for key := range labels {
+						keys = append(keys, key)
+					}
+					sort.Strings(keys)
+					for _, key := range keys {
+						text, ok := labels[key].(string)
+						switch {
+						case !ok:
+							res.Diagnostics = append(res.Diagnostics, Diagnostic{
+								Severity: "error", Code: "cfg_metadata_labels", File: lines.file("metadata", "labels"), Line: labelLine,
+								Message: fmt.Sprintf("metadata.labels[%q] must be a string, got %T", key, labels[key]),
+								Hint:    "labels are flat string pairs, e.g. { env: prod }",
+							})
+						case !validLabelKey(key):
+							res.Diagnostics = append(res.Diagnostics, Diagnostic{
+								Severity: "error", Code: "cfg_label_invalid", File: lines.file("metadata", "labels"), Line: labelLine,
+								Message: fmt.Sprintf("metadata.labels key %q must be 1-63 characters of [A-Za-z0-9._-/]", key),
+								Hint:    "labels are selectable identifiers: lowercase keys such as env, team or app.kubernetes.io/name",
+							})
+						case !validLabelValue(text):
+							res.Diagnostics = append(res.Diagnostics, Diagnostic{
+								Severity: "error", Code: "cfg_label_invalid", File: lines.file("metadata", "labels"), Line: labelLine,
+								Message: fmt.Sprintf("metadata.labels[%q] value must be at most 63 characters of [A-Za-z0-9._-]", key),
+								Hint:    "use a short stable value (empty is allowed)",
+							})
+						default:
+							p.Labels[key] = text
+						}
+					}
+					if len(p.Labels) == 0 {
+						p.Labels = nil
+					}
+				}
 			}
 		}
 	}
 	if p.Name == "" && !nameReported {
 		res.Diagnostics = append(res.Diagnostics, Diagnostic{
-			Severity: "error", Code: "cfg_metadata_name", File: file, Line: lines.line("metadata", "name"),
+			Severity: "error", Code: "cfg_metadata_name", File: lines.file("metadata", "name"), Line: lines.line("metadata", "name"),
 			Message: "metadata.name is required", Hint: "add metadata: { name: <pipeline-name> }",
 		})
 	} else if p.Name != "" && !validName(p.Name) {
 		res.Diagnostics = append(res.Diagnostics, Diagnostic{
-			Severity: "error", Code: "cfg_name_invalid", File: file, Line: lines.line("metadata", "name"),
+			Severity: "error", Code: "cfg_name_invalid", File: lines.file("metadata", "name"), Line: lines.line("metadata", "name"),
 			Message: fmt.Sprintf("metadata.name %q must be 1-64 characters of [a-zA-Z0-9._-], start with a letter or digit, and contain no \"..\" or Windows reserved device name (CON, PRN, AUX, NUL, COM1-9, LPT1-9)", p.Name),
 			Hint:    "the name becomes the deployed file name (<data-dir>/pipelines/<name>.yaml); e.g. orders-eu",
 		})
@@ -230,7 +384,7 @@ func LoadBytesIn(file, baseDir string, data []byte) *Result {
 		lm, ok := lim.(map[string]any)
 		if !ok {
 			res.Diagnostics = append(res.Diagnostics, Diagnostic{
-				Severity: "error", Code: "cfg_limits_type", File: file, Line: lines.line("limits"),
+				Severity: "error", Code: "cfg_limits_type", File: lines.file("limits"), Line: lines.line("limits"),
 				Message: "limits must be a mapping", Hint: "limits: { max_in_flight: 10000, drain_timeout: 10s }",
 			})
 		} else {
@@ -238,7 +392,7 @@ func LoadBytesIn(file, baseDir string, data []byte) *Result {
 			for k := range lm {
 				if k != "max_in_flight" && k != "drain_timeout" {
 					res.Diagnostics = append(res.Diagnostics, Diagnostic{
-						Severity: "error", Code: "cfg_unknown_field", File: file, Line: lines.line("limits"),
+						Severity: "error", Code: "cfg_unknown_field", File: lines.file("limits"), Line: lines.line("limits"),
 						Message: fmt.Sprintf("unknown limits field %q", k), Hint: "allowed: max_in_flight, drain_timeout",
 					})
 				}
@@ -247,7 +401,7 @@ func LoadBytesIn(file, baseDir string, data []byte) *Result {
 				l.MaxInFlight = asInt(v, 0)
 				if l.MaxInFlight < 1 {
 					res.Diagnostics = append(res.Diagnostics, Diagnostic{
-						Severity: "error", Code: "cfg_limits_range", File: file, Line: lines.line("limits"),
+						Severity: "error", Code: "cfg_limits_range", File: lines.file("limits"), Line: lines.line("limits"),
 						Message: "limits.max_in_flight must be >= 1", Hint: "",
 					})
 					l.MaxInFlight = 0
@@ -257,14 +411,14 @@ func LoadBytesIn(file, baseDir string, data []byte) *Result {
 				s, ok := v.(string)
 				if !ok {
 					res.Diagnostics = append(res.Diagnostics, Diagnostic{
-						Severity: "error", Code: "cfg_limits_type", File: file, Line: lines.line("limits"),
+						Severity: "error", Code: "cfg_limits_type", File: lines.file("limits"), Line: lines.line("limits"),
 						Message: "limits.drain_timeout must be a duration string (e.g. 10s, 2m)", Hint: "",
 					})
 				} else {
 					d, err := ParseDuration(s)
 					if err != nil || d <= 0 {
 						res.Diagnostics = append(res.Diagnostics, Diagnostic{
-							Severity: "error", Code: "cfg_limits_range", File: file, Line: lines.line("limits"),
+							Severity: "error", Code: "cfg_limits_range", File: lines.file("limits"), Line: lines.line("limits"),
 							Message: fmt.Sprintf("limits.drain_timeout %q is not a positive duration", s), Hint: "",
 						})
 					} else {
@@ -367,7 +521,7 @@ func parseEdgeDefaults(file string, raw map[string]any, p *Pipeline, lines *line
 		// not a type error; only a non-null non-mapping value is rejected
 		// (adversarial review 2026-09-24).
 		res.Diagnostics = append(res.Diagnostics, Diagnostic{
-			Severity: "error", Code: "cfg_edge_defaults_field", File: file, Line: lines.line("edge_defaults"),
+			Severity: "error", Code: "cfg_edge_defaults_field", File: lines.file("edge_defaults"), Line: lines.line("edge_defaults"),
 			Message: "edge_defaults must be a mapping of edge attributes",
 			Hint:    "edge_defaults: { delivery: { retries: 3 }, required: true, buffer: { max_events: 128 } }",
 		})
@@ -462,7 +616,7 @@ func parseRun(file string, raw map[string]any, p *Pipeline, lines *lineIndex, re
 	rm, ok := rn.(map[string]any)
 	if !ok {
 		res.Diagnostics = append(res.Diagnostics, Diagnostic{
-			Severity: "error", Code: "cfg_run_type", File: file, Line: lines.line("run"),
+			Severity: "error", Code: "cfg_run_type", File: lines.file("run"), Line: lines.line("run"),
 			Message: "run must be a mapping", Hint: `run: { mode: job, schedule: "0 1 * * *" }`,
 		})
 		return
@@ -470,7 +624,7 @@ func parseRun(file string, raw map[string]any, p *Pipeline, lines *lineIndex, re
 	for k := range rm {
 		if !schema.Has(schema.RunFields, k) {
 			res.Diagnostics = append(res.Diagnostics, Diagnostic{
-				Severity: "error", Code: "cfg_unknown_field", File: file, Line: lines.line("run"),
+				Severity: "error", Code: "cfg_unknown_field", File: lines.file("run"), Line: lines.line("run"),
 				Message: fmt.Sprintf("unknown run field %q", k),
 				Hint:    "allowed: " + strings.Join(schema.RunFields, ", "),
 			})
@@ -481,7 +635,7 @@ func parseRun(file string, raw map[string]any, p *Pipeline, lines *lineIndex, re
 		s, ok := v.(string)
 		if !ok || (s != "continuous" && s != "job" && s != "batch") {
 			res.Diagnostics = append(res.Diagnostics, Diagnostic{
-				Severity: "error", Code: "cfg_run_mode", File: file, Line: lines.line("run", "mode"),
+				Severity: "error", Code: "cfg_run_mode", File: lines.file("run", "mode"), Line: lines.line("run", "mode"),
 				Message: fmt.Sprintf("run.mode must be \"continuous\", \"job\" or \"batch\", got %v", v), Hint: "",
 			})
 		} else {
@@ -492,7 +646,7 @@ func parseRun(file string, raw map[string]any, p *Pipeline, lines *lineIndex, re
 		s, ok := v.(string)
 		if !ok || strings.TrimSpace(s) == "" {
 			res.Diagnostics = append(res.Diagnostics, Diagnostic{
-				Severity: "error", Code: "cfg_run_schedule", File: file, Line: lines.line("run", "schedule"),
+				Severity: "error", Code: "cfg_run_schedule", File: lines.file("run", "schedule"), Line: lines.line("run", "schedule"),
 				Message: "run.schedule must be a non-empty cron expression (5-field standard)", Hint: "",
 			})
 		} else {
@@ -501,15 +655,55 @@ func parseRun(file string, raw map[string]any, p *Pipeline, lines *lineIndex, re
 	}
 	if r.Schedule != "" && r.Mode != "job" {
 		res.Diagnostics = append(res.Diagnostics, Diagnostic{
-			Severity: "error", Code: "cfg_run_schedule", File: file, Line: lines.line("run", "schedule"),
+			Severity: "error", Code: "cfg_run_schedule", File: lines.file("run", "schedule"), Line: lines.line("run", "schedule"),
 			Message: "run.schedule is only meaningful with run.mode: job", Hint: "set run.mode: job or drop the schedule",
 		})
+	}
+	if v, ok := rm["timezone"]; ok {
+		tz, ok := v.(string)
+		if !ok || strings.TrimSpace(tz) == "" {
+			res.Diagnostics = append(res.Diagnostics, Diagnostic{
+				Severity: "error", Code: "cfg_run_timezone", File: lines.file("run", "timezone"), Line: lines.line("run", "timezone"),
+				Message: "run.timezone must be a non-empty IANA timezone name (e.g. Europe/Berlin)", Hint: "",
+			})
+		} else if _, err := time.LoadLocation(tz); err != nil {
+			res.Diagnostics = append(res.Diagnostics, Diagnostic{
+				Severity: "error", Code: "cfg_run_timezone", File: lines.file("run", "timezone"), Line: lines.line("run", "timezone"),
+				Message: fmt.Sprintf("run.timezone %q is not a known IANA timezone: %v", tz, err), Hint: "use a name such as UTC, Europe/Berlin or America/New_York",
+			})
+		} else {
+			r.Timezone = tz
+		}
+	}
+	if r.Timezone != "" && (strings.HasPrefix(strings.TrimSpace(r.Schedule), "CRON_TZ=") || strings.HasPrefix(strings.TrimSpace(r.Schedule), "TZ=")) {
+		res.Diagnostics = append(res.Diagnostics, Diagnostic{
+			Severity: "error", Code: "cfg_run_timezone", File: lines.file("run", "timezone"), Line: lines.line("run", "timezone"),
+			Message: "run.schedule already has a CRON_TZ=/TZ= prefix; do not also set run.timezone", Hint: "keep one: the prefix for a one-off migration, run.timezone for new pipelines",
+		})
+	} else if r.Timezone == "" {
+		schedule := strings.TrimSpace(r.Schedule)
+		for _, prefix := range []string{"CRON_TZ=", "TZ="} {
+			if !strings.HasPrefix(schedule, prefix) {
+				continue
+			}
+			rest := schedule[len(prefix):]
+			zone := rest
+			if i := strings.IndexByte(rest, ' '); i > 0 {
+				zone = rest[:i]
+			}
+			res.Diagnostics = append(res.Diagnostics, Diagnostic{
+				Severity: "warning", Code: "cfg_deprecated", File: lines.file("run", "schedule"), Line: lines.line("run", "schedule"),
+				Message: fmt.Sprintf("run.schedule uses the %s prefix (%s); prefer run.timezone", prefix, zone),
+				Hint:    "set run.timezone: " + zone + " and remove the prefix; `eventboat config migrate --write` rewrites it",
+			})
+			break
+		}
 	}
 	if v, ok := rm["overlap"]; ok {
 		s, ok := v.(string)
 		if !ok || (s != "skip" && s != "all" && s != "latest") {
 			res.Diagnostics = append(res.Diagnostics, Diagnostic{
-				Severity: "error", Code: "cfg_run_overlap", File: file, Line: lines.line("run", "overlap"),
+				Severity: "error", Code: "cfg_run_overlap", File: lines.file("run", "overlap"), Line: lines.line("run", "overlap"),
 				Message: fmt.Sprintf("run.overlap must be one of skip|all|latest, got %v", v), Hint: "",
 			})
 		} else {
@@ -520,14 +714,14 @@ func parseRun(file string, raw map[string]any, p *Pipeline, lines *lineIndex, re
 		s, ok := v.(string)
 		if !ok {
 			res.Diagnostics = append(res.Diagnostics, Diagnostic{
-				Severity: "error", Code: "cfg_run_catchup", File: file, Line: lines.line("run", "catchup_window"),
+				Severity: "error", Code: "cfg_run_catchup", File: lines.file("run", "catchup_window"), Line: lines.line("run", "catchup_window"),
 				Message: "run.catchup_window must be a duration (e.g. 2h)", Hint: "",
 			})
 		} else {
 			d, err := ParseDuration(s)
 			if err != nil || d < 0 {
 				res.Diagnostics = append(res.Diagnostics, Diagnostic{
-					Severity: "error", Code: "cfg_run_catchup", File: file, Line: lines.line("run", "catchup_window"),
+					Severity: "error", Code: "cfg_run_catchup", File: lines.file("run", "catchup_window"), Line: lines.line("run", "catchup_window"),
 					Message: fmt.Sprintf("run.catchup_window %q is not a valid duration", s), Hint: "",
 				})
 			} else {
@@ -539,7 +733,7 @@ func parseRun(file string, raw map[string]any, p *Pipeline, lines *lineIndex, re
 		b, ok := v.(bool)
 		if !ok {
 			res.Diagnostics = append(res.Diagnostics, Diagnostic{
-				Severity: "error", Code: "cfg_run_skip", File: file, Line: lines.line("run", "skip_if_successful"),
+				Severity: "error", Code: "cfg_run_skip", File: lines.file("run", "skip_if_successful"), Line: lines.line("run", "skip_if_successful"),
 				Message: "run.skip_if_successful must be a boolean", Hint: "",
 			})
 		} else {
@@ -550,14 +744,14 @@ func parseRun(file string, raw map[string]any, p *Pipeline, lines *lineIndex, re
 		rt, ok := v.(map[string]any)
 		if !ok {
 			res.Diagnostics = append(res.Diagnostics, Diagnostic{
-				Severity: "error", Code: "cfg_run_retention", File: file, Line: lines.line("run", "retention"),
+				Severity: "error", Code: "cfg_run_retention", File: lines.file("run", "retention"), Line: lines.line("run", "retention"),
 				Message: "run.retention must be a mapping", Hint: "retention: { history: 90d }",
 			})
 		} else {
 			for k := range rt {
 				if k != "history" {
 					res.Diagnostics = append(res.Diagnostics, Diagnostic{
-						Severity: "error", Code: "cfg_unknown_field", File: file, Line: lines.line("run", "retention"),
+						Severity: "error", Code: "cfg_unknown_field", File: lines.file("run", "retention"), Line: lines.line("run", "retention"),
 						Message: fmt.Sprintf("unknown retention field %q", k), Hint: "allowed: history",
 					})
 				}
@@ -566,14 +760,14 @@ func parseRun(file string, raw map[string]any, p *Pipeline, lines *lineIndex, re
 				s, ok := v.(string)
 				if !ok {
 					res.Diagnostics = append(res.Diagnostics, Diagnostic{
-						Severity: "error", Code: "cfg_run_retention", File: file, Line: lines.line("run", "retention", "history"),
+						Severity: "error", Code: "cfg_run_retention", File: lines.file("run", "retention", "history"), Line: lines.line("run", "retention", "history"),
 						Message: "retention.history must be a duration (e.g. 90d)", Hint: "",
 					})
 				} else {
 					d, err := ParseDuration(s)
 					if err != nil || d <= 0 {
 						res.Diagnostics = append(res.Diagnostics, Diagnostic{
-							Severity: "error", Code: "cfg_run_retention", File: file, Line: lines.line("run", "retention", "history"),
+							Severity: "error", Code: "cfg_run_retention", File: lines.file("run", "retention", "history"), Line: lines.line("run", "retention", "history"),
 							Message: fmt.Sprintf("retention.history %q is not a positive duration", s), Hint: "",
 						})
 					} else {
@@ -597,7 +791,7 @@ func parseTelemetry(file string, raw map[string]any, p *Pipeline, lines *lineInd
 	tm, ok := tn.(map[string]any)
 	if !ok {
 		res.Diagnostics = append(res.Diagnostics, Diagnostic{
-			Severity: "error", Code: "cfg_telemetry_type", File: file, Line: lines.line("telemetry"),
+			Severity: "error", Code: "cfg_telemetry_type", File: lines.file("telemetry"), Line: lines.line("telemetry"),
 			Message: "telemetry must be a mapping", Hint: `telemetry: { redact: [payload.user.email], span_sample_rate: 0.0 }`,
 		})
 		return
@@ -607,7 +801,7 @@ func parseTelemetry(file string, raw map[string]any, p *Pipeline, lines *lineInd
 		case "redact", "span_sample_rate":
 		default:
 			res.Diagnostics = append(res.Diagnostics, Diagnostic{
-				Severity: "error", Code: "cfg_unknown_field", File: file, Line: lines.line("telemetry"),
+				Severity: "error", Code: "cfg_unknown_field", File: lines.file("telemetry"), Line: lines.line("telemetry"),
 				Message: fmt.Sprintf("unknown telemetry field %q", k),
 				Hint:    "allowed: redact, span_sample_rate",
 			})
@@ -618,7 +812,7 @@ func parseTelemetry(file string, raw map[string]any, p *Pipeline, lines *lineInd
 		list, ok := v.([]any)
 		if !ok {
 			res.Diagnostics = append(res.Diagnostics, Diagnostic{
-				Severity: "error", Code: "cfg_telemetry_redact", File: file, Line: lines.line("telemetry", "redact"),
+				Severity: "error", Code: "cfg_telemetry_redact", File: lines.file("telemetry", "redact"), Line: lines.line("telemetry", "redact"),
 				Message: "telemetry.redact must be a list of field-path globs", Hint: `redact: [payload.user.email, meta.authorization]`,
 			})
 		} else {
@@ -626,7 +820,7 @@ func parseTelemetry(file string, raw map[string]any, p *Pipeline, lines *lineInd
 				s, ok := item.(string)
 				if !ok || strings.TrimSpace(s) == "" {
 					res.Diagnostics = append(res.Diagnostics, Diagnostic{
-						Severity: "error", Code: "cfg_telemetry_redact", File: file, Line: lines.line("telemetry", "redact"),
+						Severity: "error", Code: "cfg_telemetry_redact", File: lines.file("telemetry", "redact"), Line: lines.line("telemetry", "redact"),
 						Message: fmt.Sprintf("telemetry.redact entries must be non-empty strings, got %v", item), Hint: "",
 					})
 					continue
@@ -639,7 +833,7 @@ func parseTelemetry(file string, raw map[string]any, p *Pipeline, lines *lineInd
 		f, ok := v.(float64)
 		if !ok || f < 0 || f > 1 {
 			res.Diagnostics = append(res.Diagnostics, Diagnostic{
-				Severity: "error", Code: "cfg_telemetry_span_rate", File: file, Line: lines.line("telemetry", "span_sample_rate"),
+				Severity: "error", Code: "cfg_telemetry_span_rate", File: lines.file("telemetry", "span_sample_rate"), Line: lines.line("telemetry", "span_sample_rate"),
 				Message: fmt.Sprintf("telemetry.span_sample_rate must be a number in [0, 1], got %v", v), Hint: "0 disables per-message spans (default)",
 			})
 		} else {
@@ -661,7 +855,7 @@ func parseDLQ(file string, raw map[string]any, p *Pipeline, lines *lineIndex, re
 	dm, ok := dn.(map[string]any)
 	if !ok {
 		res.Diagnostics = append(res.Diagnostics, Diagnostic{
-			Severity: "error", Code: "cfg_dlq_type", File: file, Line: lines.line("dlq"),
+			Severity: "error", Code: "cfg_dlq_type", File: lines.file("dlq"), Line: lines.line("dlq"),
 			Message: "dlq must be a mapping", Hint: `dlq: { retention: 30d }`,
 		})
 		return
@@ -669,7 +863,7 @@ func parseDLQ(file string, raw map[string]any, p *Pipeline, lines *lineIndex, re
 	for k := range dm {
 		if k != "retention" {
 			res.Diagnostics = append(res.Diagnostics, Diagnostic{
-				Severity: "error", Code: "cfg_unknown_field", File: file, Line: lines.line("dlq"),
+				Severity: "error", Code: "cfg_unknown_field", File: lines.file("dlq"), Line: lines.line("dlq"),
 				Message: fmt.Sprintf("unknown dlq field %q", k),
 				Hint:    "allowed: retention",
 			})
@@ -680,14 +874,14 @@ func parseDLQ(file string, raw map[string]any, p *Pipeline, lines *lineIndex, re
 		s, ok := v.(string)
 		if !ok {
 			res.Diagnostics = append(res.Diagnostics, Diagnostic{
-				Severity: "error", Code: "cfg_dlq_retention", File: file, Line: lines.line("dlq", "retention"),
+				Severity: "error", Code: "cfg_dlq_retention", File: lines.file("dlq", "retention"), Line: lines.line("dlq", "retention"),
 				Message: "dlq.retention must be a duration (e.g. 30d)", Hint: "",
 			})
 		} else {
 			dur, err := ParseDuration(s)
 			if err != nil || dur <= 0 {
 				res.Diagnostics = append(res.Diagnostics, Diagnostic{
-					Severity: "error", Code: "cfg_dlq_retention", File: file, Line: lines.line("dlq", "retention"),
+					Severity: "error", Code: "cfg_dlq_retention", File: lines.file("dlq", "retention"), Line: lines.line("dlq", "retention"),
 					Message: fmt.Sprintf("dlq.retention %q is not a positive duration", s), Hint: "",
 				})
 			} else {
@@ -711,7 +905,7 @@ func parseCodecs(file string, raw map[string]any, p *Pipeline, lines *lineIndex,
 	cm, ok := cn.(map[string]any)
 	if !ok {
 		res.Diagnostics = append(res.Diagnostics, Diagnostic{
-			Severity: "error", Code: "cfg_codecs_type", File: file, Line: lines.line("codecs"),
+			Severity: "error", Code: "cfg_codecs_type", File: lines.file("codecs"), Line: lines.line("codecs"),
 			Message: "codecs must be a mapping of name to declaration", Hint: `codecs: { orders-avro: { type: avro, schema: ... } }`,
 		})
 		return
@@ -757,14 +951,14 @@ func parseParameters(file string, raw map[string]any, p *Pipeline, lines *lineIn
 	pm, ok := pn.(map[string]any)
 	if !ok {
 		res.Diagnostics = append(res.Diagnostics, Diagnostic{
-			Severity: "error", Code: "cfg_parameters_type", File: file, Line: lines.line("parameters"),
+			Severity: "error", Code: "cfg_parameters_type", File: lines.file("parameters"), Line: lines.line("parameters"),
 			Message: "parameters must be a mapping of name to declaration", Hint: `from: { type: string, default: cursor }`,
 		})
 		return
 	}
 	if p.Run == nil || p.Run.Mode != "job" {
 		res.Diagnostics = append(res.Diagnostics, Diagnostic{
-			Severity: "error", Code: "cfg_parameters_not_job", File: file, Line: lines.line("parameters"),
+			Severity: "error", Code: "cfg_parameters_not_job", File: lines.file("parameters"), Line: lines.line("parameters"),
 			Message: "parameters are only valid in job pipelines (run.mode: job)", Hint: "add run: { mode: job } or remove the parameters section",
 		})
 		return
@@ -985,7 +1179,7 @@ func parseHooks(file string, raw map[string]any, p *Pipeline, lines *lineIndex, 
 	hm, ok := hn.(map[string]any)
 	if !ok {
 		res.Diagnostics = append(res.Diagnostics, Diagnostic{
-			Severity: "error", Code: "cfg_hooks_type", File: file, Line: lines.line("hooks"),
+			Severity: "error", Code: "cfg_hooks_type", File: lines.file("hooks"), Line: lines.line("hooks"),
 			Message: "hooks must be a mapping", Hint: `hooks: { failure: { http: { url: ... } } }`,
 		})
 		return
@@ -1050,7 +1244,7 @@ func SubstituteParameters(p *Pipeline, global map[string]any, valuesFor func(sou
 	sub = func(v any, values map[string]any) any {
 		switch t := v.(type) {
 		case string:
-			matches := envPattern.FindAllStringSubmatch(t, -1)
+			matches := parameterPattern.FindAllStringSubmatch(t, -1)
 			if len(matches) == 0 {
 				return t
 			}
@@ -1177,25 +1371,39 @@ func mappingPairs(n *yaml.Node) []kvPair {
 	return out
 }
 
-// lineIndex maps dotted paths to the line of their key node.
+// lineIndex maps dotted paths to the key node's source file and line. A
+// merged document records an origin for every node; a plain load falls back
+// to the file being loaded. paths is the reverse map used to annotate
+// diagnostics with a JSON Pointer.
 type lineIndex struct {
-	m map[string]int
+	m        map[string]overlay.Origin
+	paths    map[string]string
+	fallback string
 }
 
-func collectLines(root *yaml.Node) *lineIndex {
-	li := &lineIndex{m: map[string]int{}}
+func collectLines(root *yaml.Node, origins map[*yaml.Node]overlay.Origin, fallback string) *lineIndex {
+	li := &lineIndex{m: map[string]overlay.Origin{}, paths: map[string]string{}, fallback: fallback}
 	var walk func(prefix []string, n *yaml.Node)
 	walk = func(prefix []string, n *yaml.Node) {
 		switch n.Kind {
 		case yaml.MappingNode:
-			for _, kv := range mappingPairs(n) {
-				path := append(append([]string{}, prefix...), kv.key)
-				li.m[strings.Join(path, ".")] = kv.line
-				walk(path, kv.val)
+			for i := 0; i+1 < len(n.Content); i += 2 {
+				key, val := n.Content[i], n.Content[i+1]
+				path := append(append([]string{}, prefix...), key.Value)
+				origin, ok := origins[key]
+				if !ok {
+					origin = overlay.Origin{File: fallback, Line: key.Line}
+				}
+				li.m[strings.Join(path, ".")] = origin
+				li.paths[sourceKey(origin.File, origin.Line)] = jsonPointer(path)
+				walk(path, val)
 			}
 		case yaml.SequenceNode:
 			for i, el := range n.Content {
 				path := append(append([]string{}, prefix...), strconv.Itoa(i))
+				if origin, ok := origins[el]; ok {
+					li.paths[sourceKey(origin.File, origin.Line)] = jsonPointer(path)
+				}
 				walk(path, el)
 			}
 		}
@@ -1204,15 +1412,46 @@ func collectLines(root *yaml.Node) *lineIndex {
 	return li
 }
 
+func sourceKey(file string, line int) string {
+	return file + "\x00" + strconv.Itoa(line)
+}
+
+// jsonPointer renders path segments as RFC 6901 JSON Pointer, escaping the
+// two reserved characters so a node name containing a dot or slash survives.
+func jsonPointer(path []string) string {
+	var b strings.Builder
+	for _, seg := range path {
+		b.WriteByte('/')
+		seg = strings.ReplaceAll(seg, "~", "~0")
+		seg = strings.ReplaceAll(seg, "/", "~1")
+		b.WriteString(seg)
+	}
+	return b.String()
+}
+
+func (li *lineIndex) origin(path ...string) overlay.Origin {
+	if o, ok := li.m[strings.Join(path, ".")]; ok {
+		return o
+	}
+	return overlay.Origin{File: li.fallback}
+}
+
 func (li *lineIndex) line(path ...string) int {
-	return li.m[strings.Join(path, ".")]
+	return li.origin(path...).Line
+}
+
+func (li *lineIndex) file(path ...string) string {
+	return li.origin(path...).File
 }
 
 // --- env substitution ---
 
 type envSubstituter struct {
-	file  string
-	diags *Diagnostics
+	file    string
+	baseDir string
+	origins map[*yaml.Node]overlay.Origin
+	secrets []string
+	diags   *Diagnostics
 }
 
 // walk applies ${VAR}/${?VAR} to every string scalar exactly once. Keys
@@ -1262,7 +1501,11 @@ func (s *envSubstituter) substituteScalar(n *yaml.Node) bool {
 	if n.Kind != yaml.ScalarNode || n.Tag != "!!str" {
 		return false
 	}
-	dropWhole, keep := substituteEnvString(n.Value, n.Line, s.file, s.diags)
+	sourceFile, sourceLine := s.file, n.Line
+	if o, ok := s.origins[n]; ok && o.File != "" {
+		sourceFile, sourceLine = o.File, o.Line
+	}
+	dropWhole, keep, wholeSecret := expandEnvString(n.Value, sourceLine, sourceFile, s.baseDir, &s.secrets, s.diags)
 	if dropWhole {
 		return true
 	}
@@ -1270,6 +1513,13 @@ func (s *envSubstituter) substituteScalar(n *yaml.Node) bool {
 		return false
 	}
 	n.Value = keep
+	if wholeSecret {
+		// A secret is a string even when it looks numeric; retagging would
+		// silently change an opaque token into an int/bool.
+		n.Tag = "!!str"
+		n.Style = yaml.DoubleQuotedStyle
+		return false
+	}
 	retagScalar(n)
 	return false
 }
@@ -1295,41 +1545,6 @@ func retagScalar(n *yaml.Node) {
 	n.Style = yaml.DoubleQuotedStyle
 }
 
-// substituteEnvString expands ${VAR} (unset = error) and ${?VAR} (unset =
-// omit). Dotted names (${constants.x}, ${parameters.x}) are scoping
-// references, not environment variables, and are left for later phases.
-func substituteEnvString(val string, line int, file string, diags *Diagnostics) (drop bool, replaced string) {
-	matches := envPattern.FindAllStringSubmatch(val, -1)
-	if len(matches) == 0 {
-		return false, val
-	}
-	out := val
-	for _, m := range matches {
-		optional, name := m[1] == "?", m[2]
-		if strings.Contains(name, ".") {
-			continue // scoping reference (${constants.x}); not an env var
-		}
-		envVal, set := os.LookupEnv(name)
-		if !set {
-			if optional {
-				if strings.TrimSpace(val) == m[0] {
-					return true, ""
-				}
-				out = strings.ReplaceAll(out, m[0], "")
-				continue
-			}
-			*diags = append(*diags, Diagnostic{
-				Severity: "error", Code: "cfg_env_unset", File: file, Line: line,
-				Message: fmt.Sprintf("environment variable %s is not set", name),
-				Hint:    "set the variable, or use ${?" + name + "} to omit the key when unset",
-			})
-			continue
-		}
-		out = strings.ReplaceAll(out, m[0], envVal)
-	}
-	return false, out
-}
-
 // --- constants substitution ---
 
 type constantsSubstituter struct {
@@ -1349,54 +1564,26 @@ type constantsSubstituter struct {
 func (s *constantsSubstituter) substitute(v any) any {
 	switch t := v.(type) {
 	case string:
-		matches := envPattern.FindAllStringSubmatch(t, -1)
-		if len(matches) == 0 {
+		refs := scanRefs(t)
+		if len(refs) == 0 {
+			return t
+		}
+		// A scalar that is exactly one scoped reference keeps the referenced
+		// value's type (int/bool/list/map), which is what makes numeric
+		// constants usable in schema-typed fields.
+		if len(refs) == 1 && t == refs[0].raw {
+			if cv, replaced := s.expandRef(refs[0], true); replaced {
+				return cv
+			}
 			return t
 		}
 		out := t
-		for _, m := range matches {
-			if !strings.Contains(m[2], ".") {
-				continue // plain ${VAR}/${?VAR} was handled (or rejected) by the env pass
-			}
-			ref := m[0] // full reference text, including any optional marker
-			scope := m[2][:strings.Index(m[2], ".")]
-			optional := m[1] == "?"
-			if scope == "constants" && !optional {
-				name := strings.TrimPrefix(m[2], "constants.")
-				cv, ok := s.constants[name]
-				if !ok {
-					*s.diags = append(*s.diags, Diagnostic{
-						Severity: "error", Code: "cfg_constant_unknown", File: s.file, Line: 0,
-						Message: fmt.Sprintf("unknown constant %q", name),
-						Hint:    "declare it under constants:",
-					})
-					continue
-				}
-				s.used[name] = true
-				out = strings.ReplaceAll(out, m[0], fmt.Sprintf("%v", cv))
+		for _, ref := range refs {
+			cv, replaced := s.expandRef(ref, false)
+			if !replaced {
 				continue
 			}
-			if scope == "parameters" && !optional && s.jobParameters {
-				continue // resolved per run by the jobs runner
-			}
-			msg := fmt.Sprintf("unknown scoped reference %s: scope %q is not defined (allowed: constants)", ref, scope)
-			hint := "use ${constants.name} or a plain environment variable ${VAR}"
-			switch {
-			case scope == "parameters" && !s.jobParameters:
-				msg = fmt.Sprintf("%s: parameters are only available in job pipelines (run.mode: job)", ref)
-				hint = "declare a run: { mode: job } block, or pass the value via constants or an environment variable"
-			case scope == "parameters" && optional:
-				msg = fmt.Sprintf("%s: the optional marker '?' is only valid for environment variables; parameters are validated against their declaration", ref)
-				hint = "reference it as ${parameters.name}"
-			case scope == "constants" && optional:
-				msg = fmt.Sprintf("%s: the optional marker '?' is only valid for environment variables; constants are always defined in configuration", ref)
-				hint = "reference it as ${constants.name} (it is always present)"
-			}
-			*s.diags = append(*s.diags, Diagnostic{
-				Severity: "error", Code: "cfg_scope_unknown", File: s.file, Line: 0,
-				Message: msg,
-				Hint:    hint,
-			})
+			out = strings.ReplaceAll(out, ref.raw, fmt.Sprint(cv))
 		}
 		return out
 	case map[string]any:
@@ -1412,4 +1599,72 @@ func (s *constantsSubstituter) substitute(v any) any {
 	default:
 		return v
 	}
+}
+
+// expandRef resolves one scoped reference. whole is true when the reference
+// is the entire scalar, which is what lets constants keep their type.
+func (s *constantsSubstituter) expandRef(ref envRef, whole bool) (any, bool) {
+	if ref.isSecret || !strings.Contains(ref.name, ".") {
+		return nil, false // plain ${VAR}/${?VAR} was handled by the env pass
+	}
+	scope := ref.name[:strings.Index(ref.name, ".")]
+	if ref.hasDef {
+		*s.diags = append(*s.diags, Diagnostic{
+			Severity: "error", Code: "cfg_default_scope", File: s.file, Line: 0,
+			Message: fmt.Sprintf("%s: the :- default is only valid for environment variables", ref.raw),
+			Hint:    "use a plain environment variable ${VAR:-default}, or declare the value under constants:",
+		})
+		return nil, false
+	}
+	if scope == "constants" && !ref.optional {
+		name := strings.TrimPrefix(ref.name, "constants.")
+		cv, ok := s.constants[name]
+		if !ok {
+			*s.diags = append(*s.diags, Diagnostic{
+				Severity: "error", Code: "cfg_constant_unknown", File: s.file, Line: 0,
+				Message: fmt.Sprintf("unknown constant %q", name),
+				Hint:    "declare it under constants:",
+			})
+			return nil, false
+		}
+		s.used[name] = true
+		if whole {
+			return cloneValue(cv), true
+		}
+		if isComposite(cv) || cv == nil {
+			kind := fmt.Sprintf("%T", cv)
+			if cv == nil {
+				kind = "null"
+			}
+			*s.diags = append(*s.diags, Diagnostic{
+				Severity: "error", Code: "cfg_constant_embed_type", File: s.file, Line: 0,
+				Message: fmt.Sprintf("constant %q is a %s; only scalars can be embedded in text", name, kind),
+				Hint:    `reference it as the whole scalar: field: "${constants.` + name + `}"`,
+			})
+			return nil, false
+		}
+		return cv, true
+	}
+	if scope == "parameters" && !ref.optional && s.jobParameters {
+		return nil, false // resolved per run by the jobs runner
+	}
+	msg := fmt.Sprintf("unknown scoped reference %s: scope %q is not defined (allowed: constants)", ref.raw, scope)
+	hint := "use ${constants.name} or a plain environment variable ${VAR}"
+	switch {
+	case scope == "parameters" && !s.jobParameters:
+		msg = fmt.Sprintf("%s: parameters are only available in job pipelines (run.mode: job)", ref.raw)
+		hint = "declare a run: { mode: job } block, or pass the value via constants or an environment variable"
+	case scope == "parameters" && ref.optional:
+		msg = fmt.Sprintf("%s: the optional marker '?' is only valid for environment variables; parameters are validated against their declaration", ref.raw)
+		hint = "reference it as ${parameters.name}"
+	case scope == "constants" && ref.optional:
+		msg = fmt.Sprintf("%s: the optional marker '?' is only valid for environment variables; constants are always defined in configuration", ref.raw)
+		hint = "reference it as ${constants.name} (it is always present)"
+	}
+	*s.diags = append(*s.diags, Diagnostic{
+		Severity: "error", Code: "cfg_scope_unknown", File: s.file, Line: 0,
+		Message: msg,
+		Hint:    hint,
+	})
+	return nil, false
 }

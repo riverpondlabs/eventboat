@@ -1,4 +1,7 @@
 {
+  "examples": [
+    "payload.total = payload.price * payload.qty"
+  ],
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "type": "string"
 }
