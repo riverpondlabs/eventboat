@@ -19,7 +19,7 @@ agents that write your pipelines.
 [plugins](docs/plugins.md), [WASM](docs/wasm.md) and
 [codecs](docs/codecs.md).
 
-> **Status:** v0.3.0, pre-1.0 — the config surface is stable in practice,
+> **Status:** v0.4.0, pre-1.0 — the config surface is stable in practice,
 > the API may still shift between minor versions. See
 > [CHANGELOG.md](CHANGELOG.md).
 > 中文说明见 [README_ZH.md](README_ZH.md). License: Apache-2.0.

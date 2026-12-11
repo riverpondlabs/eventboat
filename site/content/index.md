@@ -95,9 +95,11 @@ sinks:
 
 ## Status
 
-**v0.3.0** (spec v1.19): milestones M1–M4, the beta hardening round and the
-v0.3.0 release (transforms as registry plugins, compile-time plugin
-extension, the developer documentation site) are done; see the
+**v0.4.0** (config format `eventboat/v1`): milestones M1–M4, the beta
+hardening round, the log-collection build-out, the architecture-deepening pass
+and the v1.1 configuration model (P0–P2: typed constants and overlays, the
+whole-document schema, secrets, namespaces, `retry_on`, batch deploys) are
+done; see the
 [CHANGELOG](https://github.com/riverpondlabs/eventboat/blob/main/CHANGELOG.md)
 for exactly what shipped and what moved. The full design lives in
 [redesign-v3.md](https://github.com/riverpondlabs/eventboat/blob/main/redesign-v3.md);

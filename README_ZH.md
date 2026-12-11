@@ -16,7 +16,7 @@ sources、transforms、sinks 通过 `depends_on` 连成显式 DAG——Eventboat
 [docs/plugins.md](docs/plugins.md)、[docs/wasm.md](docs/wasm.md)、
 [docs/codecs.md](docs/codecs.md)。
 
-> **状态：** v0.3.0，1.0 之前——配置面实际上已稳定，API 仍可能在次版本间
+> **状态：** v0.4.0，1.0 之前——配置面实际上已稳定，API 仍可能在次版本间
 > 调整。变更记录见 [CHANGELOG.md](CHANGELOG.md)。
 > English readme: [README.md](README.md)。License：Apache-2.0。
 

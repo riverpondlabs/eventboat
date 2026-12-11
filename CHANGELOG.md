@@ -4,13 +4,25 @@ All notable changes to Eventboat. The format follows
 [Keep a Changelog](https://keepachangelog.com/); versions follow semver
 (pre-1.0: the API surface may still shift between minor versions).
 
-## Unreleased
+## v0.4.0 (2026-12-11)
 
-Changes since v0.3.0: the review-2026-09 correctness pass and its follow-up
-adversarial fixes, the architecture-deepening candidates, the log-collection
-build-out (VictoriaLogs sink, file-source hardening, tuning surface), and the
-v1.1 configuration model (P0–P2). Entries are grouped by work stream within
-each type.
+Four work streams since v0.3.0: the review-2026-09 correctness pass and its
+follow-up adversarial fixes, the architecture-deepening candidates (admission
+and replay, run outcomes, store ownership, the one verify path, typed failure
+kinds, explain), the log-collection build-out (batched VictoriaLogs sink,
+file-source v2, the group-commit tuning surface), and the v1.1 configuration
+model P0–P2 (typed constants, overlays and the whole-document schema, secrets,
+deployment identity and rollback, namespaces, `retry_on`, batch deploys).
+
+**Upgrading.** Two config spellings are hard renames with diagnostics, not
+aliases: `apiVersion: eventboat/v1` (was `eventboat/v3`) and `depends_on`
+(was `from`). Go plugin authors recompile against the moved module path
+(`github.com/riverpondlabs/eventboat`) and the `Source.Run` signature that now
+returns an error; the gRPC wire protocol is unchanged. Semantic changes that
+affect existing configs (typed constant expansion, `$$` now a literal `$`) are
+spelled out in their entries.
+
+Entries below are grouped by work stream within each type.
 
 ### Added
 
