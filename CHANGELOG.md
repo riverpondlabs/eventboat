@@ -6,9 +6,11 @@ All notable changes to Eventboat. The format follows
 
 ## Unreleased
 
-The architecture review pass (review-2026-09): one proven P0 concurrency
-defect, two engine correctness fixes, an admin security hardening, and the
-hygiene findings.
+Changes since v0.3.0: the review-2026-09 correctness pass and its follow-up
+adversarial fixes, the architecture-deepening candidates, the log-collection
+build-out (VictoriaLogs sink, file-source hardening, tuning surface), and the
+v1.1 configuration model (P0–P2). Entries are grouped by work stream within
+each type.
 
 ### Added
 
@@ -456,139 +458,6 @@ hygiene findings.
   document order with single-key elements. `edge_defaults` and per-edge
   attribute rules are unchanged.
 
-### Fixed
-
-- **Test-suite path containment is cross-platform**: `resolveUnder` now treats
-  `\` as a separator for the escape check, so a `..\..\escape.yaml` suite
-  reference is rejected on POSIX too (it was only a plain filename byte there,
-  which slipped past `filepath.Rel`); the same spelling was already rejected
-  on Windows.
-- **The checkpoint could cross a durable-but-undelivered row** (adversarial
-  review of the log-collection plan, red team B): `advanceLocked` treated a
-  missing outstanding entry as committed, so a spool seq that was appended but
-  not yet `arrived` (the admission window) could be swept over and the
-  checkpoint persisted beyond it; a crash then replayed from beyond a row that
-  had never been delivered — cursor sources re-emit it, but `cron` and
-  `http_server` have no cursor and lost it. An unmarked absence is now a
-  **barrier** (only `forceTerminal`'s deliberate removals carry a mark and are
-  crossable), a restart seeds the cursor and the persistence barriers from the
-  recovered checkpoint (`resumeCheckpoint`), the straggler guard also sweeps
-  the source refs under the cursor (a stalled per-source frontier re-sent
-  committed messages after a restart), and `storage.write_batch.max_rows` is
-  capped at 2000 — 4000 rows bound 36000 SQL parameters, past the driver's
-  limit, so every waiter was refused and the source re-emitted into the same
-  failure. A superseded checkpoint/source-state waiter is resolved before its
-  transaction, so a failing sibling statement cannot refuse a caller whose
-  value is already durable. Tests: the gated-store reproduction (the
-  checkpoint does not cross; a restart replays; releasing the row does not
-  wedge), the rewritten barrier/straggler tests, the clamp and the
-  superseded-waiter case; the eight invariants are untouched and the P1 gate
-  shape still measures 25.6K rows/s.
-- **copytruncate lost lines when the rewrite regrew past the read offset**
-  (adversarial review, own attack): the `size < offset` check cannot see a
-  rewrite whose new content is already longer, so the descriptor stayed
-  mid-file and the new content's first lines were never read (a manual-poll
-  reproduction lost a whole line). The source now fingerprints the last
-  consumed bytes (`tailFingerprintBytes`) and resets to 0 on a mismatch, and
-  the size check covers the partial line's extent; four regression tests cover
-  the regrown rewrite, truncation into the partial, pure appends (no false
-  positive) and a rewrite while the descriptor was closed.
-
-- **Commit-tracker straggler registration** (found by the P1 group-commit
-  benchmark): a spool seq whose `arrived()` landed after the contiguous-prefix
-  sweep had already passed it — two sources between `AppendSpool` and
-  `arrived`, a window the group-commit writer widens because a batch's waiters
-  wake in completion order, not seq order — lost its per-message terminal
-  event. The message's admission slot, accept-time entry and commit count
-  leaked while the tracker still read quiescent, so a long enough run fills
-  the backpressure gate and the source wedges; HEAD stranded 0.01–0.7% of
-  messages under the SQLite throughput benchmark. `commitTracker.add` now
-  delivers the terminal event when a below-cursor seq's branches drain
-  (`TestCommitTrackerStragglerDeliversTerminalEvent`); the sweep's hole
-  tolerance was later replaced by the hole barrier in the adversarial-review
-  fix below.
-
-- **Branch isolation (new invariant 8, `TestInvariant_BranchIsolation`)**:
-  fan-out siblings share the underlying `msg.Decoded` / `msg.Meta` maps, and
-  the Starlark `remove()` host glue's lazy path deleted from that shared Go
-  map in place — a sibling branch encoding the same map concurrently hit the
-  unrecoverable `fatal error: concurrent map iteration and map write` (PoC:
-  a source fanned out to a `remove`-script transform and a json sink; first
-  batch crashed the process). `deleteKey` now materializes the copy-on-write
-  tree before deleting, like every other mutation path; the message-ownership
-  contract (transforms must replace, never mutate in place) is documented on
-  `registry.Message` and `pkg/plugin`.
-- **Crash-replay of injected messages** (`replay_inject_test.go`): a spooled
-  internal injection (testkit capture, DLQ reinjection) replayed after a
-  crash was dispatched as a fan-out from its node — skipping the transform,
-  or silently counting as *filtered* when injected at a sink. Replay now
-  re-enters the node through the same `dispatchInternal` path as `InjectAt`,
-  honoring the previously write-only `meta.injected_at`.
-- **Mixed sink-batch timeout**: `writeBatch` took the strictest retry count
-  across edges but let the LAST edge's `timeout_ms` win — now the maximum
-  explicit timeout wins (the default applies only when no edge sets one).
-- **`engine.New` normalizes `WasmSlowCallWarnMs`** like every other option
-  (0 → 5000ms; negative = explicitly disabled) — a hand-built `Options{}` no
-  longer silently loses the wasm slow-call watchdog.
-- **Windows checkouts**: the repository now has `.gitattributes`
-  (`* text=auto eol=lf`, binary marks for .descr/.wasm/.db); golden-file
-  tests (`TestSchemaGoldens`, `TestHelpSnapshots`) previously failed on any
-  autocrlf checkout.
-- **Documentation drift from the review-2026-09 pass**: the spec body
-  (`redesign-v3.md`) still taught the `from` wiring after the `depends_on`
-  rename — the normative sections and examples are now synced (a v1.20
-  revision note records the rename and the kept-by-design `from` uses: job
-  parameter bindings, `replay --from`); invariant 8 (branch isolation) is
-  added to §6.2 and the invariant counts are corrected from seven to eight
-  across both READMEs and the developer guides; the transform plugin guide's
-  "mutate `msg` in place" guidance is replaced by the message-ownership
-  contract it contradicted; the site landing page's status line is updated
-  from v0.1.0-beta to v0.3.0.
-- **The fanin example ships its input data**: `pipeline.yaml` tails
-  `input/orders.jsonl` + `input/refunds.jsonl`, but neither file was ever
-  committed — and `file` paths resolve against the process working
-  directory, so running from anywhere but the example directory found
-  nothing and the source silently produced zero messages (no error: a
-  missing file is "nothing to tail yet"). Sample data now ships and a
-  README states the run-from-this-directory requirement; end-to-end
-  verified (5 messages fan through `stamp` onto `output/audit.jsonl`).
-  linear, branching and codecs have the same gap and are still
-  contract-test-only.
-- **`--ephemeral` surfaces now share one store, and the in-memory store
-  actually substitutes for SQLite (candidate 04)**: `--ephemeral` returned a
-  fresh memory store per provider call, so the daemon's engine wrote to one
-  store while `Status`/`Jobs`/`dlq_query` read another and saw nothing (the
-  memory owner now caches one store per pipeline). The in-memory store's
-  spool ignored the pipeline argument its comment claimed to honor (SQLite
-  keys on `pipeline`), so multi-pipeline stores leaked rows across
-  pipelines; the spool is now pipeline-scoped with store-global sequences,
-  `JobRuns` sorts by `started_at`/`run_id` like SQLite's `ORDER BY`,
-  `RunnableJobRuns` matches its `started_at` order, and a duplicate run id is
-  rejected like the `run_id` primary key. A new conformance suite runs the
-  same operation sequence against SQLite (temp file) and memory and requires
-  identical results, including multi-pipeline isolation. Persisted timestamps
-  move to a fixed-width RFC3339 layout: `RFC3339Nano` omits a zero fraction,
-  so `"…T12:00:00Z"` sorts AFTER `"…T12:00:00.5Z"` lexicographically while it
-  is earlier in time — the `DeadLettersSince`/retention cutoffs and the
-  run-history ordering silently misordered rows that differ only in
-  sub-second precision.
-- **Reinjections that fail again are dead-lettered, never dropped
-  (adversarial review 2026-09-24)**: `dispatchInternal` delivered injected
-  messages on a zero-value synthetic edge (`Required: false`), so a
-  reinjection that failed again at its sink took the optional-drop path —
-  and since `replay --delete` removes the original record once the
-  reinjection commits, the message was silently lost. The synthetic edge is
-  now required: a re-failure writes a fresh durable record.
-- **The lazy codec cache is mutex-guarded (adversarial review 2026-09-24)**:
-  `Engine.codec` wrote its resolution cache without a lock while source
-  goroutines, sink workers and operator replays resolved concurrently; a
-  foreign codec name (a replayed row whose codec the running config no
-  longer declares) could be un-cached, and two concurrent resolutions were a
-  concurrent-map-write panic. Also: an explicit empty `edge_defaults:` (YAML
-  null) is accepted as an empty declaration instead of a type error.
-
-### Changed
-
 - **The JSON codec no longer HTML-escapes `<`, `>`, `&`** (adversarial
   review of the log-collection plan): `json.Marshal` rendered them as
   `\u003c`/`\u003e`/`\u0026`, six bytes each, so one line dense in shell
@@ -1002,6 +871,137 @@ hygiene findings.
 - `store.NewMemory()` takes no pipeline argument — the in-memory store was
   effectively pipeline-agnostic and the parameter suggested otherwise.
 
+### Fixed
+
+- **Test-suite path containment is cross-platform**: `resolveUnder` now treats
+  `\` as a separator for the escape check, so a `..\..\escape.yaml` suite
+  reference is rejected on POSIX too (it was only a plain filename byte there,
+  which slipped past `filepath.Rel`); the same spelling was already rejected
+  on Windows.
+- **The checkpoint could cross a durable-but-undelivered row** (adversarial
+  review of the log-collection plan, red team B): `advanceLocked` treated a
+  missing outstanding entry as committed, so a spool seq that was appended but
+  not yet `arrived` (the admission window) could be swept over and the
+  checkpoint persisted beyond it; a crash then replayed from beyond a row that
+  had never been delivered — cursor sources re-emit it, but `cron` and
+  `http_server` have no cursor and lost it. An unmarked absence is now a
+  **barrier** (only `forceTerminal`'s deliberate removals carry a mark and are
+  crossable), a restart seeds the cursor and the persistence barriers from the
+  recovered checkpoint (`resumeCheckpoint`), the straggler guard also sweeps
+  the source refs under the cursor (a stalled per-source frontier re-sent
+  committed messages after a restart), and `storage.write_batch.max_rows` is
+  capped at 2000 — 4000 rows bound 36000 SQL parameters, past the driver's
+  limit, so every waiter was refused and the source re-emitted into the same
+  failure. A superseded checkpoint/source-state waiter is resolved before its
+  transaction, so a failing sibling statement cannot refuse a caller whose
+  value is already durable. Tests: the gated-store reproduction (the
+  checkpoint does not cross; a restart replays; releasing the row does not
+  wedge), the rewritten barrier/straggler tests, the clamp and the
+  superseded-waiter case; the eight invariants are untouched and the P1 gate
+  shape still measures 25.6K rows/s.
+- **copytruncate lost lines when the rewrite regrew past the read offset**
+  (adversarial review, own attack): the `size < offset` check cannot see a
+  rewrite whose new content is already longer, so the descriptor stayed
+  mid-file and the new content's first lines were never read (a manual-poll
+  reproduction lost a whole line). The source now fingerprints the last
+  consumed bytes (`tailFingerprintBytes`) and resets to 0 on a mismatch, and
+  the size check covers the partial line's extent; four regression tests cover
+  the regrown rewrite, truncation into the partial, pure appends (no false
+  positive) and a rewrite while the descriptor was closed.
+
+- **Commit-tracker straggler registration** (found by the P1 group-commit
+  benchmark): a spool seq whose `arrived()` landed after the contiguous-prefix
+  sweep had already passed it — two sources between `AppendSpool` and
+  `arrived`, a window the group-commit writer widens because a batch's waiters
+  wake in completion order, not seq order — lost its per-message terminal
+  event. The message's admission slot, accept-time entry and commit count
+  leaked while the tracker still read quiescent, so a long enough run fills
+  the backpressure gate and the source wedges; HEAD stranded 0.01–0.7% of
+  messages under the SQLite throughput benchmark. `commitTracker.add` now
+  delivers the terminal event when a below-cursor seq's branches drain
+  (`TestCommitTrackerStragglerDeliversTerminalEvent`); the sweep's hole
+  tolerance was later replaced by the hole barrier in the adversarial-review
+  fix below.
+
+- **Branch isolation (new invariant 8, `TestInvariant_BranchIsolation`)**:
+  fan-out siblings share the underlying `msg.Decoded` / `msg.Meta` maps, and
+  the Starlark `remove()` host glue's lazy path deleted from that shared Go
+  map in place — a sibling branch encoding the same map concurrently hit the
+  unrecoverable `fatal error: concurrent map iteration and map write` (PoC:
+  a source fanned out to a `remove`-script transform and a json sink; first
+  batch crashed the process). `deleteKey` now materializes the copy-on-write
+  tree before deleting, like every other mutation path; the message-ownership
+  contract (transforms must replace, never mutate in place) is documented on
+  `registry.Message` and `pkg/plugin`.
+- **Crash-replay of injected messages** (`replay_inject_test.go`): a spooled
+  internal injection (testkit capture, DLQ reinjection) replayed after a
+  crash was dispatched as a fan-out from its node — skipping the transform,
+  or silently counting as *filtered* when injected at a sink. Replay now
+  re-enters the node through the same `dispatchInternal` path as `InjectAt`,
+  honoring the previously write-only `meta.injected_at`.
+- **Mixed sink-batch timeout**: `writeBatch` took the strictest retry count
+  across edges but let the LAST edge's `timeout_ms` win — now the maximum
+  explicit timeout wins (the default applies only when no edge sets one).
+- **`engine.New` normalizes `WasmSlowCallWarnMs`** like every other option
+  (0 → 5000ms; negative = explicitly disabled) — a hand-built `Options{}` no
+  longer silently loses the wasm slow-call watchdog.
+- **Windows checkouts**: the repository now has `.gitattributes`
+  (`* text=auto eol=lf`, binary marks for .descr/.wasm/.db); golden-file
+  tests (`TestSchemaGoldens`, `TestHelpSnapshots`) previously failed on any
+  autocrlf checkout.
+- **Documentation drift from the review-2026-09 pass**: the spec body
+  (`redesign-v3.md`) still taught the `from` wiring after the `depends_on`
+  rename — the normative sections and examples are now synced (a v1.20
+  revision note records the rename and the kept-by-design `from` uses: job
+  parameter bindings, `replay --from`); invariant 8 (branch isolation) is
+  added to §6.2 and the invariant counts are corrected from seven to eight
+  across both READMEs and the developer guides; the transform plugin guide's
+  "mutate `msg` in place" guidance is replaced by the message-ownership
+  contract it contradicted; the site landing page's status line is updated
+  from v0.1.0-beta to v0.3.0.
+- **The fanin example ships its input data**: `pipeline.yaml` tails
+  `input/orders.jsonl` + `input/refunds.jsonl`, but neither file was ever
+  committed — and `file` paths resolve against the process working
+  directory, so running from anywhere but the example directory found
+  nothing and the source silently produced zero messages (no error: a
+  missing file is "nothing to tail yet"). Sample data now ships and a
+  README states the run-from-this-directory requirement; end-to-end
+  verified (5 messages fan through `stamp` onto `output/audit.jsonl`).
+  linear, branching and codecs have the same gap and are still
+  contract-test-only.
+- **`--ephemeral` surfaces now share one store, and the in-memory store
+  actually substitutes for SQLite (candidate 04)**: `--ephemeral` returned a
+  fresh memory store per provider call, so the daemon's engine wrote to one
+  store while `Status`/`Jobs`/`dlq_query` read another and saw nothing (the
+  memory owner now caches one store per pipeline). The in-memory store's
+  spool ignored the pipeline argument its comment claimed to honor (SQLite
+  keys on `pipeline`), so multi-pipeline stores leaked rows across
+  pipelines; the spool is now pipeline-scoped with store-global sequences,
+  `JobRuns` sorts by `started_at`/`run_id` like SQLite's `ORDER BY`,
+  `RunnableJobRuns` matches its `started_at` order, and a duplicate run id is
+  rejected like the `run_id` primary key. A new conformance suite runs the
+  same operation sequence against SQLite (temp file) and memory and requires
+  identical results, including multi-pipeline isolation. Persisted timestamps
+  move to a fixed-width RFC3339 layout: `RFC3339Nano` omits a zero fraction,
+  so `"…T12:00:00Z"` sorts AFTER `"…T12:00:00.5Z"` lexicographically while it
+  is earlier in time — the `DeadLettersSince`/retention cutoffs and the
+  run-history ordering silently misordered rows that differ only in
+  sub-second precision.
+- **Reinjections that fail again are dead-lettered, never dropped
+  (adversarial review 2026-09-24)**: `dispatchInternal` delivered injected
+  messages on a zero-value synthetic edge (`Required: false`), so a
+  reinjection that failed again at its sink took the optional-drop path —
+  and since `replay --delete` removes the original record once the
+  reinjection commits, the message was silently lost. The synthetic edge is
+  now required: a re-failure writes a fresh durable record.
+- **The lazy codec cache is mutex-guarded (adversarial review 2026-09-24)**:
+  `Engine.codec` wrote its resolution cache without a lock while source
+  goroutines, sink workers and operator replays resolved concurrently; a
+  foreign codec name (a replayed row whose codec the running config no
+  longer declares) could be un-cached, and two concurrent resolutions were a
+  concurrent-map-write panic. Also: an explicit empty `edge_defaults:` (YAML
+  null) is accepted as an empty declaration instead of a type error.
+
 ### Removed
 
 - **`registry.TransformError.Flavor` and `.Flag`** (candidate 07): flavor is
@@ -1058,6 +1058,18 @@ Settled → Commit rename (rebuild external plugins against this tag).
   cross-links rewritten to section URLs, duplicated title heading dropped);
   the organization site's Pages workflow runs it at build time against this
   repo, so the guides publish there with no copied content to drift.
+- **Container image, published to GHCR as
+  `ghcr.io/eventboat/eventboat`.** A multi-stage `Dockerfile` builds the
+  CLI with `CGO_ENABLED=0` (every driver in go.mod is pure Go, SQLite via
+  modernc) onto distroless/static as the nonroot user, with `/pipelines`
+  and `/data` as the conventional mount points matching
+  examples/k8s/deployment.yaml; a bare `docker run` prints the help
+  screen and exits 0. The Docker workflow builds linux/amd64 +
+  linux/arm64 and pushes on every push to main (`:main`, `:sha-<short>`)
+  and on `v*` tags (semver `{{version}}`; no moving `0.x` tag while
+  pre-1.0); PRs build without pushing. The k8s example now references
+  the published image and pins the nonroot securityContext
+  (`runAsNonRoot` + `fsGroup: 65532`).
 
 ### Changed
 
@@ -1173,21 +1185,6 @@ Settled → Commit rename (rebuild external plugins against this tag).
   also opens two connections now (WAL = one writer + concurrent
   readers), so admin/jobs status reads stop convoying behind spool and
   checkpoint writes.
-
-### Added
-
-- **Container image, published to GHCR as
-  `ghcr.io/eventboat/eventboat`.** A multi-stage `Dockerfile` builds the
-  CLI with `CGO_ENABLED=0` (every driver in go.mod is pure Go, SQLite via
-  modernc) onto distroless/static as the nonroot user, with `/pipelines`
-  and `/data` as the conventional mount points matching
-  examples/k8s/deployment.yaml; a bare `docker run` prints the help
-  screen and exits 0. The Docker workflow builds linux/amd64 +
-  linux/arm64 and pushes on every push to main (`:main`, `:sha-<short>`)
-  and on `v*` tags (semver `{{version}}`; no moving `0.x` tag while
-  pre-1.0); PRs build without pushing. The k8s example now references
-  the published image and pins the nonroot securityContext
-  (`runAsNonRoot` + `fsGroup: 65532`).
 
 ### Fixed
 
