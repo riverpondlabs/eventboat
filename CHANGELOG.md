@@ -4,7 +4,11 @@ All notable changes to Eventboat. The format follows
 [Keep a Changelog](https://keepachangelog.com/); versions follow semver
 (pre-1.0: the API surface may still shift between minor versions).
 
-## Unreleased
+## v0.4.1 (2026-12-14)
+
+Patch release for the red CI jobs the repository move left behind: image
+publishing, the retention-rotted VictoriaLogs fixtures, and two engine tests
+that raced the asynchronous replay. No product surface changes.
 
 ### Fixed
 
@@ -22,6 +26,10 @@ All notable changes to Eventboat. The format follows
   `-race` the restart replay dispatches the two rows as separate writes, and
   asserting a count after row A alone failed on repeated runs in one
   process — the shape of CI's `go test -race ./...`.
+- **The spool-retention test waits for the restart replay to admit its
+  rows**: `WaitCommit` before the asynchronous `replaySpool` returns on an
+  empty ledger, so the sink snapshot could catch only the first of the two
+  uncommitted tail rows.
 
 ## v0.4.0 (2026-12-11)
 

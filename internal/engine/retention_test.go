@@ -137,6 +137,13 @@ func TestSpoolRetentionKeepsUncommittedTail(t *testing.T) {
 	opts2.SpoolRetention = 5
 	opts2.SinkWrapper = func(node string, s registry.Sink) registry.Sink { return recovered }
 	eng2, _ := runEngine(t, pip, st2, h.reg, opts2)
+	// Wait for the replay before WaitCommit: replaySpool is asynchronous, so a
+	// WaitCommit issued before the rows are admitted returns on an empty
+	// ledger, and the snapshot can catch only the first write.
+	waitFor(t, func() bool {
+		replayed, _, _ := recovered.snapshot()
+		return len(replayed) >= 2
+	})
 	waitCommit(t, eng2)
 
 	replayed, _, _ := recovered.snapshot()

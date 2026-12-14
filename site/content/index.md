@@ -95,7 +95,7 @@ sinks:
 
 ## Status
 
-**v0.4.0** (config format `eventboat/v1`): milestones M1–M4, the beta
+**v0.4.1** (config format `eventboat/v1`): milestones M1–M4, the beta
 hardening round, the log-collection build-out, the architecture-deepening pass
 and the v1.1 configuration model (P0–P2: typed constants and overlays, the
 whole-document schema, secrets, namespaces, `retry_on`, batch deploys) are
