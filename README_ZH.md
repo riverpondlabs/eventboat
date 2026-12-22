@@ -217,7 +217,8 @@ eventboat run --config examples/fanin/pipeline-batch.yaml   # batch：全部源�
 ```
 
 `run.mode: batch`（v1.24）把连续形状的管道跑到完成：所有源必须可终止（`file` 源设
-`on_eof: stop`），引擎静默（零未提交、commit 全落盘）后进程自动退出。同一有限源形态
+`on_eof: stop`，或 `sql` 拉取源，例如一次性表同步），引擎静默（零未提交、commit
+全落盘）后进程自动退出。同一有限源形态
 也是 file 源作业资格的来源：`run.mode: job` + `eventboat trigger` 在进程内完成一次
 完整"读取 + commit"后退出，带作业历史与按次死信回放。源经 `Run` 返回值上报完成
 （nil = 取尽，error = 源失败；ctx 取消属自愿停止）。

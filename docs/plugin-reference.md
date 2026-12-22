@@ -96,7 +96,7 @@ topics:
 
 Pulls rows from a SQL database with cursor or keyset pagination.
 
-Capabilities: `pull`
+Capabilities: `pull`, `finite`
 
 Minimal config:
 

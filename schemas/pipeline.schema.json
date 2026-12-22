@@ -1048,7 +1048,7 @@
     },
     "plugin_sources_sql": {
       "additionalProperties": false,
-      "description": "sql plugin (ABI v1); capabilities: pull",
+      "description": "sql plugin (ABI v1); capabilities: pull, finite",
       "examples": [
         {
           "driver": "postgres",

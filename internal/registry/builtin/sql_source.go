@@ -36,7 +36,7 @@ type sqlSourceConfig struct {
 }
 
 func registerSQLSource(reg *registry.Registry) error {
-	return registry.RegisterSourceT(reg, "sql", 1, []string{"pull"}, func(c sqlSourceConfig) (registry.Source, error) {
+	return registry.RegisterSourceT(reg, "sql", 1, []string{"pull", "finite"}, func(c sqlSourceConfig) (registry.Source, error) {
 		if strings.TrimSpace(c.Query) == "" {
 			return nil, fmt.Errorf("sql source: query is required")
 		}

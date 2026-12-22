@@ -40,6 +40,33 @@ sinks:
 	}
 }
 
+// A SQL source is finite: Pull pages until exhaustion, so a batch pipeline
+// over it completes instead of hanging. A table sync is the canonical shape.
+func TestBatchSQLSourceIsFinite(t *testing.T) {
+	_, diags := build(t, `
+apiVersion: eventboat/v1
+kind: Pipeline
+metadata: { name: sql-sync }
+run: { mode: batch }
+sources:
+  in:
+    decoder: json
+    sql:
+      driver: sqlite
+      dsn: file:./orders.db
+      query: SELECT id, updated_at FROM orders
+      cursor: { column: updated_at }
+      pagination: { key: [updated_at, id], page_size: 100 }
+sinks:
+  out: { depends_on: [in], file: { path: out.jsonl } }
+`)
+	for _, d := range diags {
+		if d.Code == "batch_no_finite_source" {
+			t.Fatalf("finite sql batch pipeline warned: %+v", diags)
+		}
+	}
+}
+
 // A file source serving a job run must actually finish: without on_eof:stop
 // the run tails forever and the job never completes.
 func TestJobFileSourceNoEof(t *testing.T) {

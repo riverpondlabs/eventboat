@@ -241,7 +241,8 @@ eventboat run --config examples/fanin/pipeline-batch.yaml   # batch: exits by it
 ```
 
 `run.mode: batch` (v1.24) runs a continuous-shaped pipeline to completion:
-every source must terminate (a `file` source with `on_eof: stop`), and the
+every source must terminate (a `file` source with `on_eof: stop`, or the
+`sql` pull source — e.g. a one-off table sync), and the
 process exits once the engine is quiesced — nothing uncommitted, every
 commit flushed. The same finite-source shape is what makes file sources
 job-eligible: `run.mode: job` + `eventboat trigger` performs one complete

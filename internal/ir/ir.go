@@ -709,7 +709,7 @@ func checkJobSemantics(p *Pipeline, reg *registry.Registry, parameters map[strin
 			add(config.Diagnostic{Severity: "warning", Code: "batch_no_finite_source", File: file,
 				Line:    0,
 				Message: "run.mode: batch but no source declares finite exhaustion — the run will hang until cancelled",
-				Hint:    "use a finite source (e.g. a file source with on_eof: stop) or keep run.mode: continuous"})
+				Hint:    "use a finite source (e.g. a file source with on_eof: stop or a sql source) or keep run.mode: continuous"})
 		}
 	}
 
