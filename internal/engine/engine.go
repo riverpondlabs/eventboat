@@ -66,9 +66,11 @@ type Options struct {
 
 	// Admission optionally replaces the per-engine admission semaphore with a
 	// SHARED pool (same capacity semantics: one slot per uncommitted message).
-	// The jobs manager hands one pool to every concurrent run of a pipeline
-	// so max_in_flight aggregates across overlap:all runs instead of
-	// multiplying per run (M2 review R17). nil = per-engine semaphore.
+	// The jobs manager hands one pool to every run of a pipeline so
+	// max_in_flight aggregates across the pipeline's runs instead of
+	// multiplying per run (M2 review R17; concurrent runs are refused since
+	// the phase-1 fixes — the pool now serializes sequential runs). nil =
+	// per-engine semaphore.
 	Admission chan struct{}
 
 	// SpanSampleRate is the per-message span sampling rate (pipeline
@@ -478,7 +480,13 @@ func New(p *ir.Pipeline, st Store, reg *registry.Registry, opts Options) (*Engin
 	e.commit = newCommitTracker(p.Config.Name, sourceNames, e.onCommit, e.persistCheckpoint)
 	e.admit = newAdmission(e)
 	for name, src := range e.sources {
-		e.committers[name] = newSourceCommitter(p.Config.Name, name, src, st, opts.DrainTimeout)
+		node := name
+		srcLogf := func(format string, args ...any) {
+			if opts.Logf != nil {
+				opts.Logf("[source "+node+"] "+format, args...)
+			}
+		}
+		e.committers[name] = newSourceCommitter(p.Config.Name, name, src, st, opts.DrainTimeout, opts.Obs, srcLogf)
 	}
 	return e, nil
 }

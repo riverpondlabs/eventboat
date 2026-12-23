@@ -367,6 +367,42 @@ func TestJobKill9ResumeFromWatermark(t *testing.T) {
 	cancel1()
 }
 
+// Phase-1 reliability fix (follow-up-review §A.7): overlap:all cannot start
+// concurrent engines over the shared spool/checkpoint — each run's engine
+// owns an independent commit tracker, so concurrent runs would replay each
+// other's in-flight rows, wedge the pipeline checkpoint and race the source
+// state. Config validation refuses the combination first; the manager's
+// admission gate refuses it again so even a programmatically assembled
+// config (bypassing the loader) can never spawn a second concurrent engine.
+func TestJobOverlapAllCannotStartConcurrentEngines(t *testing.T) {
+	testkit.ResetFakePull()
+	h := newJobHarness(t, "", "all", "0s", false, "")
+
+	// Gate 1: config validation rejects the document before any manager
+	// exists, with the cause and the alternatives spelled out.
+	lr := config.LoadFile(h.yamlPath)
+	if !lr.Diagnostics.HasErrors() {
+		t.Fatal("run.overlap: all must be refused at config validation")
+	}
+	found := false
+	for _, d := range lr.Diagnostics {
+		if d.Code == "cfg_run_overlap" && strings.Contains(d.Message, "incompatible") && strings.Contains(d.Hint, "latest") {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("missing the incompatibility diagnostic: %+v", lr.Diagnostics)
+	}
+
+	// Gate 2: runtime admission. The config is assembled by hand (the loader
+	// path is refused above), and the manager still refuses to build.
+	cfg := &config.Pipeline{Name: "nightly", Run: &config.RunSpec{Mode: "job", Overlap: "all"}}
+	_, err := New(cfg, h.yamlPath, store.NewMemory(), h.reg, Options{})
+	if err == nil || !strings.Contains(err.Error(), "incompatible") {
+		t.Fatalf("jobs.New with overlap:all = %v, want the incompatibility refusal", err)
+	}
+}
+
 // overlap: skip rejects a second run while one is active.
 func TestJobOverlapSkip(t *testing.T) {
 	testkit.ResetFakePull()
@@ -798,15 +834,16 @@ sinks:
 
 // The pipeline-aggregated admission pool (M2 review R17): every concurrent
 // run's engine draws from ONE shared semaphore, so max_in_flight is a
-// pipeline total under overlap:all rather than per-run. The pool's capacity
-// is resolved once from the first run's limits (same pipeline config every
-// run). The gating mechanism itself is locked engine-side
+// pipeline total rather than per-run. The pool's capacity is resolved once
+// from the first run's limits (same pipeline config every run). The gating
+// mechanism itself is locked engine-side
 // (TestSharedAdmissionPoolCapsConcurrentEngines); FakePull's per-Pull state
 // reset makes a concurrent two-pull integration test unsound with the shared
-// test double, so the wiring is asserted here.
+// test double, so the wiring is asserted here. (overlap: all is refused since
+// the phase-1 reliability fixes; the pool wiring is overlap-independent.)
 func TestAdmissionPoolSharedAndStable(t *testing.T) {
 	testkit.ResetFakePull()
-	h := newJobHarness(t, "", "all", "0s", false, "")
+	h := newJobHarness(t, "", "skip", "0s", false, "")
 	m := h.buildManager(store.NewMemory(), time.Now)
 
 	first := m.admissionPool(4)

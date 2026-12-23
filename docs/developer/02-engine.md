@@ -71,8 +71,11 @@ span; replay and inject do not. **Every mode takes admission quota** — one
 slot per uncommitted message. The uncommitted set is ≤ `HighWatermark` by
 construction, so replay cannot wedge on the gate, and the quota is uniform
 across entries. The gate can be a shared pool (`Options.Admission`) so the
-jobs manager aggregates `limits.max_in_flight` across concurrent
-`overlap: all` runs instead of multiplying per run.
+jobs manager aggregates `limits.max_in_flight` across a pipeline's runs
+instead of multiplying per run (`overlap: all` itself is refused by
+validation: concurrent engines over the shared spool/checkpoint hold
+independent commit trackers and would double-replay in-flight rows —
+follow-up-review §A.7).
 
 The verdict `admit` returns *is* the source contract's emit error: `nil` =
 durably accepted; a ctx error = engine shutdown; anything else = **refusal**

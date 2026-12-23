@@ -28,6 +28,7 @@ func TestPrometheusExposition(t *testing.T) {
 	o.RecordJobEnd("p1", "success", 0, 3, 3, 0)
 	o.RecordOverlapSkip("p1")
 	o.RecordSourceCounter("p1", "logs", "lines_read", 7)
+	o.RecordSourceCommitFailure("p1", "in", "state_write")
 	o.SetGauges("p1", 2, 4, false)
 
 	h := o.Handler()
@@ -51,6 +52,8 @@ func TestPrometheusExposition(t *testing.T) {
 		"eventboat_in_flight_messages",
 		"eventboat_spool_depth",
 		"eventboat_spool_append_seconds",
+		"eventboat_source_commit_failures_total",
+		`stage="state_write"`,
 		"eventboat_source_lines_read_total",
 		`node="logs"`,
 		`pipeline="p1"`,
@@ -81,6 +84,7 @@ func TestNilObsIsInert(t *testing.T) {
 	o.RecordOptionalDrop("p", "e")
 	o.RecordDecodeError("p", "s")
 	o.RecordSpoolFailure("p")
+	o.RecordSourceCommitFailure("p", "in", "source_commit")
 	o.RecordBackpressure("p", "s")
 	o.RecordDlqFailure("p")
 	o.RecordSourceCounter("p", "n", "lines_read", 1)

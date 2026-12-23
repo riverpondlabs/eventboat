@@ -208,7 +208,10 @@ daemon; every YAML in the directory loads, the admin surface serves on
 verify-first, then drain-and-swap), and the one-shot verbs (`verify`,
 `test`, `explain`, `replay`, `trigger`, `jobs`). Job pipelines
 (`run.mode: job`) put `internal/jobs` between the config and the engine:
-one engine per run, sharing one admission pool across `overlap: all` runs.
+one engine per run. (`overlap: all` is refused by validation: concurrent
+engines over the shared spool/checkpoint hold independent commit trackers
+and would double-replay in-flight rows — see
+[the follow-up review](../architecture-review/follow-up-review.md).)
 
 Every runner reads one **run outcome** (candidate 02): the engine's
 `Wait`/`Outcome` classifies the run as `completed`, `partial`, `failed` or

@@ -463,7 +463,7 @@ kind: Pipeline
 metadata: { name: admin-job }
 run:
   mode: job
-  overlap: all
+  overlap: latest
 sources:
   in:
     decoder: json

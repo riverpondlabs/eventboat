@@ -1259,12 +1259,11 @@
           ]
         },
         "overlap": {
-          "description": "job overlap policy One of: skip, all, latest.",
+          "description": "job overlap policy; `all` is rejected by validation until concurrent runs share one commit tracker (use skip or latest) One of: skip, latest.",
           "oneOf": [
             {
               "enum": [
                 "skip",
-                "all",
                 "latest"
               ],
               "type": "string"

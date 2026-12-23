@@ -87,6 +87,7 @@ sinks:
 		{"bad mode", `run: { mode: stream }`, "cfg_run_mode", ""},
 		{"schedule needs job mode", `run: { mode: continuous, schedule: "0 1 * * *" }`, "cfg_run_schedule", "only meaningful"},
 		{"bad overlap", `run: { mode: job, overlap: cancel }`, "cfg_run_overlap", ""},
+		{"overlap all incompatible", `run: { mode: job, overlap: all }`, "cfg_run_overlap", "incompatible"},
 		{"bad catchup", `run: { mode: job, catchup_window: forever }`, "cfg_run_catchup", ""},
 		{"skip not bool", `run: { mode: job, skip_if_successful: yes_please }`, "cfg_run_skip", ""},
 		{"retention not mapping", `run: { mode: job, retention: 90d }`, "cfg_run_retention", ""},
@@ -134,6 +135,53 @@ sinks:
 	for _, d := range res.Diagnostics {
 		if d.Severity == "error" {
 			t.Fatalf("unexpected error: %+v", d)
+		}
+	}
+}
+
+// Phase-1 reliability fix (follow-up-review §A.7): overlap:all is
+// incompatible with the durable spool/checkpoint model — concurrent runs
+// share one store but hold independent commit trackers, so they double-replay
+// in-flight rows, wedge the pipeline checkpoint and race the source state.
+// The loader refuses it with the cause and the alternatives; skip (default)
+// and latest keep their existing semantics.
+func TestOverlapAllRefusedSkipLatestUnaffected(t *testing.T) {
+	base := func(overlap string) *Result {
+		return LoadBytes("job.yaml", []byte(`
+apiVersion: eventboat/v1
+kind: Pipeline
+metadata: { name: nightly }
+run: { mode: job, overlap: `+overlap+` }
+sources:
+  pull: { decoder: json, file: { path: in.jsonl } }
+sinks:
+  out: { depends_on: [pull], file: { path: out.jsonl } }
+`))
+	}
+	res := base("all")
+	if !res.Diagnostics.HasErrors() {
+		t.Fatal("run.overlap: all must be refused at config validation")
+	}
+	var diag *Diagnostic
+	for i := range res.Diagnostics {
+		if res.Diagnostics[i].Code == "cfg_run_overlap" {
+			diag = &res.Diagnostics[i]
+		}
+	}
+	if diag == nil {
+		t.Fatalf("missing cfg_run_overlap diagnostic: %+v", res.Diagnostics)
+	}
+	for _, part := range []string{"incompatible", "checkpoint", "skip", "latest"} {
+		if !strings.Contains(diag.Message+" "+diag.Hint, part) {
+			t.Fatalf("diagnostic does not mention %q: message=%q hint=%q", part, diag.Message, diag.Hint)
+		}
+	}
+
+	for _, ok := range []string{"skip", "latest"} {
+		if res := base(ok); res.Diagnostics.HasErrors() {
+			t.Errorf("run.overlap: %s must keep loading cleanly: %+v", ok, res.Diagnostics)
+		} else if res.Pipeline.Run.Overlap != ok {
+			t.Errorf("overlap = %q, want %q", res.Pipeline.Run.Overlap, ok)
 		}
 	}
 }

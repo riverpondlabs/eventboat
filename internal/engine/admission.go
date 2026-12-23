@@ -43,8 +43,10 @@ type admission struct {
 	eng *Engine
 
 	// gate is the admission semaphore. The jobs manager may hand in a SHARED
-	// pool (Options.Admission) so limits.max_in_flight aggregates across
-	// concurrent overlap:all runs instead of multiplying per run.
+	// pool (Options.Admission) so limits.max_in_flight aggregates across a
+	// pipeline's runs instead of multiplying per run (concurrent runs are
+	// refused since the phase-1 fixes; the pool now serializes sequential
+	// runs).
 	gate chan struct{}
 
 	// admitting counts in-flight admissions, from the gate wait through

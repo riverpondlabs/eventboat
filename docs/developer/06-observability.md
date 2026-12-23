@@ -36,6 +36,7 @@ counters created lazily on first use):
 | `eventboat_optional_drops_total` | pipeline, edge | drops on failed `required: false` edges |
 | `eventboat_decode_errors_total` | pipeline, source | decode failures at entry |
 | `eventboat_spool_failures_total` | pipeline | spool append failures (message not delivered) |
+| `eventboat_source_commit_failures_total` | pipeline, node, stage | source watermark persistence failures; `stage` is `source_commit` (Source.Commit failed, e.g. a Kafka broker offset commit) or `state_write` (Store.SetSourceState failed). Counted per retry attempt — the committer's log line is transition-gated, the counter is the per-retry signal |
 | `eventboat_backpressure_events_total` | pipeline, source | admissions blocked by the high watermark |
 | `eventboat_script_step_budget_exhausted_total` | pipeline, node | Starlark executions hitting the 100k step budget |
 | `eventboat_wasm_timeouts_total` | pipeline, node | WASM invocations killed by `timeout_ms` |

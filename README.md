@@ -107,7 +107,8 @@ sinks:
 
 **Job pipelines** — scheduled and triggered batch runs on the same engine:
 cron schedules with catch-up windows, typed run parameters
-(`${parameters.x}`), overlap policies (`skip` / `latest` / `all`), run
+(`${parameters.x}`), overlap policies (`skip` / `latest`; `all` is refused
+until concurrent runs share one commit tracker), run
 history in the same store, success/failure hooks, `cursor` watermarks for
 incremental SQL sync, and `eventboat trigger` / `eventboat jobs` to backfill
 and inspect.

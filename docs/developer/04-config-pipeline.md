@@ -471,7 +471,7 @@ Every diagnostic code that exists in the code, by emitting layer. Severity
 | `cfg_run_schedule` | error | empty schedule, or schedule without `mode: job` |
 | `cfg_run_timezone` | error | `run.timezone` is not a known IANA zone, is empty, or conflicts with a `CRON_TZ=`/`TZ=` schedule prefix |
 | `cfg_deprecated` | warning | `run.schedule` still uses a `CRON_TZ=`/`TZ=` prefix; migrate it to `run.timezone` |
-| `cfg_run_overlap` | error | `run.overlap` not `skip|all|latest` |
+| `cfg_run_overlap` | error | `run.overlap` not `skip\|all\|latest`, or `overlap: all` — concurrent runs share one spool/checkpoint but hold independent commit trackers, so they would replay each other's in-flight rows and wedge the checkpoint (refused until concurrent runs share a commit tracker; use `skip` or `latest`) |
 | `cfg_run_catchup` | error | `catchup_window` not a valid duration |
 | `cfg_run_skip` | error | `skip_if_successful` not a boolean |
 | `cfg_run_retention` | error | `retention` shape/type/range errors |

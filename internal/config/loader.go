@@ -706,6 +706,17 @@ func parseRun(file string, raw map[string]any, p *Pipeline, lines *lineIndex, re
 				Severity: "error", Code: "cfg_run_overlap", File: lines.file("run", "overlap"), Line: lines.line("run", "overlap"),
 				Message: fmt.Sprintf("run.overlap must be one of skip|all|latest, got %v", v), Hint: "",
 			})
+		} else if s == "all" {
+			// Phase-1 fix (follow-up-review §A.7): concurrent job runs share
+			// one spool/checkpoint but hold independent commit trackers, so
+			// overlap:all double-replays in-flight rows, wedges the pipeline
+			// checkpoint and races the source state. Refused until concurrent
+			// runs share a commit tracker.
+			res.Diagnostics = append(res.Diagnostics, Diagnostic{
+				Severity: "error", Code: "cfg_run_overlap", File: lines.file("run", "overlap"), Line: lines.line("run", "overlap"),
+				Message: "run.overlap \"all\" is incompatible with the durable spool/checkpoint model: concurrent runs would replay each other's in-flight rows, wedge the pipeline checkpoint and race the source state", Hint: "use overlap: skip (default) or overlap: latest; concurrent runs return once they share one commit tracker",
+			})
+			r.Overlap = s
 		} else {
 			r.Overlap = s
 		}

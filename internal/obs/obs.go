@@ -55,6 +55,7 @@ type Obs struct {
 	OptionalDrops         metric.Int64Counter
 	DecodeErrors          metric.Int64Counter
 	SpoolFailures         metric.Int64Counter
+	SourceCommitFails     metric.Int64Counter
 	BackpressureEvents    metric.Int64Counter
 	ScriptBudgetExhausted metric.Int64Counter
 	WasmTimeouts          metric.Int64Counter
@@ -236,6 +237,7 @@ func (o *Obs) createInstruments() error {
 	o.OptionalDrops = newCounter("eventboat_optional_drops_total", "Drops on failed optional (required:false) edges")
 	o.DecodeErrors = newCounter("eventboat_decode_errors_total", "Decode failures at entry")
 	o.SpoolFailures = newCounter("eventboat_spool_failures_total", "Spool append failures (message not delivered)")
+	o.SourceCommitFails = newCounter("eventboat_source_commit_failures_total", "Source watermark persistence failures by stage (source_commit: Source.Commit failed; state_write: Store.SetSourceState failed); the frontier stays pending and retries")
 	o.BackpressureEvents = newCounter("eventboat_backpressure_events_total", "Source admissions blocked by the high watermark")
 	o.ScriptBudgetExhausted = newCounter("eventboat_script_step_budget_exhausted_total", "Starlark executions that hit the step budget")
 	o.WasmTimeouts = newCounter("eventboat_wasm_timeouts_total", "WASM transform invocations killed by the per-invoke wall-clock budget (review-m3 R1)")
@@ -525,6 +527,19 @@ func (o *Obs) RecordSpoolFailure(pipeline string) {
 		return
 	}
 	o.count(o.SpoolFailures, "pipeline", pipeline)
+}
+
+// RecordSourceCommitFailure counts one failed source-watermark persistence
+// attempt. stage distinguishes WHERE it failed: "source_commit" (the source's
+// Commit returned an error — e.g. a Kafka broker offset commit) from
+// "state_write" (the store rejected SetSourceState). The attempt is counted
+// on every retry; the committer's log line is transition-gated, but the
+// counter is the per-retry signal.
+func (o *Obs) RecordSourceCommitFailure(pipeline, node, stage string) {
+	if o == nil {
+		return
+	}
+	o.count(o.SourceCommitFails, "pipeline", pipeline, "node", node, "stage", stage)
 }
 
 // RecordBackpressure counts one admission block.

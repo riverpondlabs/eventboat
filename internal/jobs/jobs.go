@@ -81,7 +81,7 @@ type Manager struct {
 	opts Options
 
 	mu       sync.Mutex
-	current  map[string]*runningRun // active runs (overlap: all allows several)
+	current  map[string]*runningRun // active runs (overlap:all is refused: one run at a time today)
 	stopped  bool
 	stopCh   chan struct{}
 	stopDone chan struct{}  // closed when the first Stop finished waiting
@@ -92,9 +92,11 @@ type Manager struct {
 	scheduleParser func(string) (schedule.Schedule, error)
 
 	// admission is the pipeline-aggregated spool admission pool shared by
-	// every concurrent run's engine (M2 review R17: max_in_flight aggregates
-	// across overlap:all runs instead of multiplying per run). Lazily sized
-	// from the first run's resolved limits — same pipeline config each run.
+	// every run's engine (M2 review R17: max_in_flight aggregates across the
+	// pipeline's runs instead of multiplying per run). Lazily sized from the
+	// first run's resolved limits — same pipeline config each run. (Concurrent
+	// overlap:all runs are refused at validation AND here in New; the pool
+	// serializes sequential runs.)
 	admission chan struct{}
 }
 
@@ -108,6 +110,14 @@ type runningRun struct {
 func New(cfg *config.Pipeline, file string, st Store, reg *registry.Registry, opts Options) (*Manager, error) {
 	if !cfg.IsJob() {
 		return nil, fmt.Errorf("jobs: pipeline %q is not a job pipeline (run.mode: job required)", cfg.Name)
+	}
+	if cfg.Run.Overlap == "all" {
+		// Runtime admission guard (phase-1 fix, follow-up-review §A.7): the
+		// loader already refuses this, but a programmatically built config
+		// must not reach here either — concurrent runs would share one
+		// spool/checkpoint with independent commit trackers and interfere
+		// (double replay, checkpoint wedging, source-state races).
+		return nil, fmt.Errorf("jobs: pipeline %q: run.overlap %q is incompatible with the durable spool/checkpoint model (concurrent runs would replay each other's in-flight rows and wedge the checkpoint); use overlap: skip or latest", cfg.Name, cfg.Run.Overlap)
 	}
 	if opts.EngineOptions.Clock == nil {
 		opts.EngineOptions.Clock = opts.clock()

@@ -361,12 +361,11 @@ func TestKafkaSchemaGatesWithoutBroker(t *testing.T) {
 // --- kafka/file source Commit scans: the engine calls Commit on every
 // frontier advance (~per message), so the scan starts at the per-source
 // watermark of already-folded seqs, never at 1 — a full rescan per call made
-// total Commit cost O(N²) and throughput decayed over runtime. Without a
-// reader attached, kafka Commit still drains pending and advances the
-// watermark (the broker flush is the only reader-dependent step). ---
+// total Commit cost O(N²) and throughput decayed over runtime. ---
 
 func TestKafkaSourceCommitScanBoundedByWatermark(t *testing.T) {
-	s := &kafkaSource{pending: map[int64]kafka.Message{}}
+	fake := &fakeKafkaCommitter{}
+	s := &kafkaSource{commits: fake, pending: map[int64]kafka.Message{}}
 	for seq := int64(1); seq <= 200; seq++ {
 		s.pending[seq] = kafka.Message{Offset: seq}
 	}
@@ -382,6 +381,12 @@ func TestKafkaSourceCommitScanBoundedByWatermark(t *testing.T) {
 	if s.lastCommitted != 200 {
 		t.Fatalf("lastCommitted = %d, want 200", s.lastCommitted)
 	}
+	// Every call submitted exactly the new message (O(new work), not O(N²)).
+	for i, b := range fake.snapshot() {
+		if len(b) != 1 {
+			t.Fatalf("commit call %d submitted %d messages, want 1 (scan must start at the watermark)", i+1, len(b))
+		}
+	}
 	// A regressed frontier must not walk the watermark back.
 	if _, err := s.Commit(ctx, 7); err != nil {
 		t.Fatal(err)
@@ -396,6 +401,9 @@ func TestKafkaSourceCommitScanBoundedByWatermark(t *testing.T) {
 	}
 	if len(s.pending) != 0 || s.lastCommitted != 201 {
 		t.Fatalf("pending=%d lastCommitted=%d, want 0/201", len(s.pending), s.lastCommitted)
+	}
+	if b := fake.lastBatch(); len(b) != 1 || b[0].Offset != 201 {
+		t.Fatalf("last batch = %v, want exactly offset 201", b)
 	}
 }
 

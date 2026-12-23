@@ -23,7 +23,7 @@ import (
 var frameworkDocs = map[string]string{
 	"mode":       "run mode: continuous (default) | job (§5.8 schedules/parameters) | batch (run to completion, then exit)",
 	"schedule":   "5-field cron for job pipelines; requires run.mode: job",
-	"overlap":    "job overlap policy: skip (default) | all | latest",
+	"overlap":    "job overlap policy: skip (default) | latest — `all` is rejected until concurrent runs share one commit tracker",
 	"depends_on": "upstream nodes this node depends on: a name, a list, or `{name: {when: ...}}` — one entry per upstream",
 	"decoder":    "codec name applied to inbound bytes at the source (default json)",
 	"encoder":    "codec name applied to the payload at the sink (default json)",

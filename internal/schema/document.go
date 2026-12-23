@@ -283,7 +283,7 @@ func runSchema() map[string]any {
 			"mode":               enumOrRef("run mode", "continuous", "job", "batch"),
 			"schedule":           map[string]any{"type": "string", "minLength": 1, "description": "5-field cron expression; requires run.mode: job."},
 			"timezone":           map[string]any{"type": "string", "minLength": 1, "description": "IANA timezone for schedule (e.g. Europe/Berlin); unset keeps local/CRON_TZ behavior."},
-			"overlap":            enumOrRef("job overlap policy", "skip", "all", "latest"),
+			"overlap":            enumOrRef("job overlap policy; `all` is rejected by validation until concurrent runs share one commit tracker (use skip or latest)", "skip", "latest"),
 			"catchup_window":     duration("Missed-tick compensation window (e.g. 2h)."),
 			"skip_if_successful": boolOrRef("Skip a scheduled run when the previous run succeeded."),
 			"retention":          ref("retention"),
